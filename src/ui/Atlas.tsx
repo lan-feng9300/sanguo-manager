@@ -1,0 +1,231 @@
+import { useState, useRef } from 'react'
+import { atlas, palette } from '../render/atlas'
+import { factions, threshold, type City, type Faction } from '../core/model'
+import type { Campaign } from '../core/campaign'
+import { Icon, Emblem, Stars } from './Art'
+import { Surface } from './Surface'
+export function MapPanel({
+  g,
+  city,
+  select,
+  stamp = false,
+}: {
+  g: Campaign
+  city: City
+  select: (id: string) => void
+  stamp?: boolean
+}) {
+  const [zoom, setZoom] = useState(1),
+    start = useRef<number | null>(null)
+  return (
+    <section className="map-panel panel">
+      <div className="panelhead">
+        <h2>
+          <Icon name="map" /> 荆襄舆图
+        </h2>
+        <small className="live">
+          <i /> 沙盘推演中
+        </small>
+      </div>
+      <div className="map-wrap">
+        <Surface
+          label="荆襄八城地形、军旗与行军路线"
+          draw={(c, w, h, t) => {
+            start.current ??= t
+            atlas(c, w, h, g, city, t, zoom, stamp ? t - start.current : null)
+          }}
+        />
+        {!stamp &&
+          g.cities.map((v) => (
+            <button
+              key={v.id}
+              aria-label={'察看' + v.name}
+              aria-pressed={v.id === city.id}
+              title={v.name + ' · ' + factions[v.owner]}
+              className="city-hit"
+              style={{
+                left: city.x + (v.x - city.x) * zoom + '%',
+                top: city.y + (v.y - city.y) * zoom + '%',
+              }}
+              onClick={() => select(v.id)}
+            />
+          ))}
+        <div className="compass">
+          <span>北</span>
+          <svg viewBox="0 0 34 48">
+            <path d="M17 2l7 25-7-5-7 5z" fill="#e7d6ad" />
+            <path d="M17 42l-6-15 6 3 6-3z" fill="#c7b386" />
+            <path d="M3 24h28" stroke="#e7d6ad" />
+          </svg>
+        </div>
+        {!stamp && (
+          <div className="zoom">
+            <button
+              aria-label="放大地图"
+              disabled={zoom >= 1.5}
+              onClick={() => setZoom((v) => Math.min(1.5, v + 0.25))}
+            >
+              <Icon name="plus" size={15} />
+            </button>
+            <button
+              aria-label="缩小地图"
+              disabled={zoom <= 1}
+              onClick={() => setZoom((v) => Math.max(1, v - 0.25))}
+            >
+              <Icon name="minus" size={15} />
+            </button>
+          </div>
+        )}
+        <div className="map-scale">
+          <b />
+          五十里
+        </div>
+      </div>
+      <div className="legend">
+        {(Object.keys(factions) as Faction[]).map((f) => (
+          <span key={f}>
+            <i style={{ background: palette[f] }} />
+            {f === 'local' ? '群雄' : factions[f].slice(0, 2)}
+          </span>
+        ))}
+        <small>疆域 · 八城</small>
+      </div>
+    </section>
+  )
+}
+export function Intel({
+  g,
+  c,
+  start,
+  manage,
+}: {
+  g: Campaign
+  c: City
+  start: () => void
+  manage: () => void
+}) {
+  const own = c.owner === 'shu',
+    source = g.source(c),
+    h = g.active[0],
+    available =
+      !own &&
+      !!source &&
+      g.field(source) >= 60 &&
+      !g.active.some((h) => h.injured) &&
+      g.south > 0
+  return (
+    <aside className="intel panel">
+      <div className="panelhead">
+        <h2>
+          <Icon name="scroll" /> 城池军情
+        </h2>
+        <small>军机处</small>
+      </div>
+      <div className="city-art">
+        <div className="city-seal">{c.kind}</div>
+        <div className="city-title">
+          <small>
+            <i style={{ background: palette[c.owner] }} />
+            {factions[c.owner]}
+          </small>
+          <h3>{c.name}</h3>
+        </div>
+      </div>
+      <div className="intel-body">
+        <div className="stats">
+          <div>
+            <small>驻守兵力</small>
+            <strong>{c.soldiers.toLocaleString()}</strong>
+          </div>
+          <div>
+            <small>守城主将</small>
+            <strong>{c.commander}</strong>
+          </div>
+        </div>
+        <h4>
+          <Icon name="target" size={15} /> {own ? '城防部署' : '出征悬赏'}
+        </h4>
+        <p>
+          <Icon name="flag" size={15} />
+          {own ? '本城驻军听候调遣' : '生擒敌将'}{' '}
+          <b>{own ? c.name : c.commander}</b>
+        </p>
+        <p>
+          <Icon name="bolt" size={15} />
+          {h.name}
+          {h.rating >= 92 ? '已臻巅峰' : '距破境'}{' '}
+          <b>
+            {h.rating >= 92
+              ? '七星'
+              : (threshold(h.rating) - h.rating).toFixed(1) + ' 评级'}
+          </b>
+        </p>
+        <button
+          className="gold wide"
+          disabled={!own && !available}
+          onClick={own ? manage : start}
+        >
+          <Icon name={own ? 'army' : 'sword'} />
+          {own
+            ? '整备出阵武将'
+            : g.south === 0
+              ? '南下军临 · 本卷终'
+              : !source
+                ? '尚未与领地接壤'
+                : g.active.some((h) => h.injured)
+                  ? '请先轮换伤员'
+                  : '挥师出征'}
+          <Icon name="arrow" />
+        </button>
+      </div>
+    </aside>
+  )
+}
+export function RosterStrip({
+  g,
+  manage,
+}: {
+  g: Campaign
+  manage: () => void
+}) {
+  return (
+    <section className="roster-strip">
+      <div className="sectionhead">
+        <h2>
+          <Icon name="army" /> 出阵武将 <small>三军列阵</small>
+        </h2>
+        <button className="textbtn" onClick={manage}>
+          调兵遣将 <Icon name="next" size={13} />
+        </button>
+      </div>
+      <div className="hero-grid">
+        {g.active.map((h) => (
+          <button className="hero-card" key={h.id} onClick={manage}>
+            <Emblem h={h} />
+            <div>
+              <Stars h={h} />
+              <h3>{h.name}</h3>
+              <small>
+                {h.skill
+                  ? { lance: '龙胆银枪', roar: '燕人雄威', fire: '卧龙军师' }[
+                      h.skill
+                    ]
+                  : '轮换将领'}
+              </small>
+            </div>
+            <div className="fitness">
+              <small>体能</small>
+              <b>{h.stamina}</b>
+              <i
+                style={{
+                  width: h.stamina * 0.42,
+                  background: h.stamina >= 70 ? '#7dad87' : '#db9854',
+                }}
+              />
+            </div>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}

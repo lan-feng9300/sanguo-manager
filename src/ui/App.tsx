@@ -20,7 +20,6 @@ export function App() {
     [logs, setLogs] = useState(false),
     [, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision((v) => v + 1), []),
-    locked = page === 'war' || page === 'reward',
     c = g.cities.find((v) => v.id === id)!
   const done = useCallback(() => setPage('map'), [])
   const restart = () => {
@@ -29,6 +28,17 @@ export function App() {
     setPage('map')
     setLogs(false)
   }
+  if (page === 'war')
+    return (
+      <War
+        b={g.battle!}
+        done={() => {
+          g.settle()
+          setPage('reward')
+        }}
+      />
+    )
+  if (page === 'reward') return <Rewards g={g} done={done} changed={refresh} />
   return (
     <div
       className="app"
@@ -49,11 +59,8 @@ export function App() {
           <nav aria-label="主导航">
             {tabs.map(([key, icon, name]) => (
               <button
-                disabled={locked}
                 key={key}
-                className={
-                  page === key || (key === 'map' && locked) ? 'active' : ''
-                }
+                className={page === key ? 'active' : ''}
                 onClick={() => setPage(key)}
               >
                 <Icon name={icon} />
@@ -96,11 +103,7 @@ export function App() {
                 ? '天下沙盘'
                 : page === 'scout'
                   ? '求贤纳士'
-                  : page === 'army'
-                    ? '武将列传'
-                    : page === 'war'
-                      ? '两军对垒'
-                      : '战役纪事'}
+                  : '武将列传'}
             </h1>
           </div>
           <div className="turn">
@@ -186,18 +189,8 @@ export function App() {
           </>
         ) : page === 'scout' ? (
           <Recruitment g={g} refresh={refresh} manage={() => setPage('army')} />
-        ) : page === 'army' ? (
-          <Barracks g={g} refresh={refresh} back={done} />
-        ) : page === 'war' ? (
-          <War
-            b={g.battle!}
-            done={() => {
-              g.settle()
-              setPage('reward')
-            }}
-          />
         ) : (
-          <Rewards g={g} done={done} changed={refresh} />
+          <Barracks g={g} refresh={refresh} back={done} />
         )}
       </main>
     </div>

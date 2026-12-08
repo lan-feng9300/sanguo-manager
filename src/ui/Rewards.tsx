@@ -1,13 +1,84 @@
-import { useEffect, useMemo, useState } from 'react'
-import { type Campaign, offers, type Disposition } from '../core/campaign'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { offers, type Campaign, type Disposition } from '../core/campaign'
 import { stars } from '../core/model'
-import { technique } from '../core/battle'
-import { field } from '../render/battlefield'
-import { Surface } from './Surface'
-import { Emblem, Icon, Stars } from './Art'
+import { technique, type Battle, type Clip } from '../core/battle'
+import { field, replayCamera, type Camera } from '../render/battlefield'
+import { Icon, Stars } from './Art'
+import { Portrait } from './Portrait'
 import { MapPanel } from './Atlas'
+import { Surface } from './Surface'
 import { StampAudio } from './War'
 import { playScaleTick } from '../audio/sfx'
+
+function Highlight({ battle, clip }: { battle: Battle; clip: Clip }) {
+  const start = useRef<number | null>(null),
+    previous = useRef(-1),
+    lastDraw = useRef(0),
+    camera = useRef<Camera | null>(null)
+  return (
+    <div className="highlight">
+      <Surface
+        label="四秒锁镜慢动作实战回放"
+        draw={(ctx, w, h, time) => {
+          start.current ??= time
+          const phase = ((time - start.current) % 4) / 4
+          // Give half the loop to the second containing the actual impact.
+          const position =
+            phase < 0.25
+              ? phase * 120
+              : phase < 0.75
+                ? 30 + (phase - 0.25) * 40
+                : 50 + (phase - 0.75) * 116
+          const index = Math.floor(position),
+            fraction = position - index
+          const current = clip.frames[index],
+            next = clip.frames[Math.min(79, index + 1)]
+          const dt = (next.time - current.time) * fraction
+          const f = {
+            ...current,
+            time: current.time + dt,
+            units: current.units.map((u, i) => ({
+              ...u,
+              x: u.x + (next.units[i].x - u.x) * fraction,
+              y: u.y + (next.units[i].y - u.y) * fraction,
+            })),
+            effects: current.effects.map((e) => ({
+              ...e,
+              life: Math.max(0, e.life - dt),
+            })),
+            fires: current.fires.map((fire) => ({
+              ...fire,
+              age: fire.age + dt,
+            })),
+          }
+          const target = replayCamera(f, clip.actor, clip.target)
+          if (!camera.current || index < previous.current)
+            camera.current = target
+          const follow = 1 - Math.exp(-15 * (time - lastDraw.current))
+          for (const k of ['x', 'y', 'zoom'] as const)
+            camera.current[k] += (target[k] - camera.current[k]) * follow
+          lastDraw.current = time
+          previous.current = index
+          field(ctx, w, h, f, battle, f.time, camera.current)
+        }}
+      />
+      <div className="film-tag">
+        <i /> 战场回望
+      </div>
+      <button
+        className="film-restart"
+        onClick={() => {
+          start.current = null
+          previous.current = -1
+          camera.current = null
+        }}
+      >
+        <Icon name="repeat" size={13} /> 重播
+      </button>
+      <p className="film-caption">{clip.caption}</p>
+    </div>
+  )
+}
 export function Rewards({
   g,
   done,
@@ -17,191 +88,203 @@ export function Rewards({
   done: () => void
   changed: () => void
 }) {
-  const [beat, setBeat] = useState<'replay' | 'mvp' | 'table' | 'seal'>(
-      'replay',
-    ),
-    [chips, setChips] = useState<number[]>([]),
-    [rating, setRating] = useState(0)
+  const [beat, setBeat] = useState<'honors' | 'table' | 'seal'>('honors'),
+    [coins, setCoins] = useState(0),
+    [office, setOffice] = useState(false),
+    [progress, setProgress] = useState(0)
   const r = g.result!,
-    b = useMemo(() => g.battle!, [g]),
-    clip = useMemo(() => b.clip(), [b]),
-    [index, setIndex] = useState(0)
-  const next = () => {
-    if (beat === 'replay' || beat === 'mvp') {
-      setBeat(r.captive ? 'table' : 'seal')
-      return
+    battle = useMemo(() => g.battle!, [g]),
+    clip = useMemo(() => battle.clip(), [battle])
+  const chips = [
+      ...(coins === 1 ? [0] : coins === 2 ? [1] : coins === 3 ? [0, 1] : []),
+      ...(office ? [2] : []),
+    ],
+    terms = g.terms(chips)
+  const promotion = stars(r.after) > stars(r.before)
+  function resolve(action: Disposition) {
+    if (g.dispose(action, chips)) setBeat('seal')
+  }
+  function next() {
+    if (beat === 'honors') setBeat(r.captive ? 'table' : 'seal')
+    else if (beat === 'table') resolve('release')
+    else {
+      g.stamp()
+      done()
     }
-    if (beat === 'table') {
-      g.dispose('release')
-      setBeat('seal')
-      return
-    }
-    if (!r.stamped) g.stamp()
-    done()
   }
   useEffect(() => {
-    if (beat === 'replay') {
+    if (beat === 'honors') {
       let n = 0
-      const timer = setInterval(() => {
-        if (++n >= 80) setBeat('mvp')
-        else setIndex(n)
-      }, 50)
-      return () => clearInterval(timer)
-    }
-    if (beat === 'mvp') {
-      let n = 0
-      const timer = setInterval(() => {
+      const id = setInterval(() => {
         n++
-        setRating(n / 10)
-        playScaleTick(n - 1)
-        if (n === 10) clearInterval(timer)
-      }, 105)
-      return () => clearInterval(timer)
+        setProgress(n / 16)
+        if (n % 2 === 0) playScaleTick(n / 2)
+        if (n >= 16) clearInterval(id)
+      }, 100)
+      return () => clearInterval(id)
     }
     if (beat === 'seal') {
       const impact = setTimeout(() => {
-        g.stamp()
-        changed()
-      }, 300)
-      const timer = setTimeout(done, 3600)
+          g.stamp()
+          changed()
+        }, 300),
+        finish = setTimeout(done, 3600)
       return () => {
         clearTimeout(impact)
-        clearTimeout(timer)
+        clearTimeout(finish)
       }
     }
-  }, [beat, g, done, changed])
-  const terms = g.terms(chips)
-  const resolve = (a: Disposition) => {
-    if (g.dispose(a, chips)) setBeat('seal')
-  }
-  const promotion = stars(r.after) > stars(r.before),
-    stage =
-      beat === 'table'
-        ? '第二拍 · 招降'
-        : beat === 'seal'
-          ? '第三拍 · 捷报'
-          : '第一拍 · 战场集锦'
+  }, [beat, g, changed, done])
+
   return (
-    <section className="panel rewards">
-      <div className="panelhead">
-        <h2>
-          <Icon name="flag" /> {r.won ? '战后论功' : '收兵回营'}
-        </h2>
-        <button className="textbtn" onClick={next}>
-          {beat === 'table' ? '快进 · 礼遇放归' : '快进'}{' '}
-          <Icon name="next" size={14} />
-        </button>
-      </div>
-      {beat === 'replay' ? (
-        <div className="reel">
-          <Surface
-            label="本场锁镜高光回放"
-            draw={(c, w, h) =>
-              field(c, w, h, clip.frames[index], b, index / 20, [
-                clip.actor,
-                clip.target,
-              ])
+    <main className={'spoils ' + beat}>
+      <header className="spoils-heading">
+        <div className="chapter">
+          <i />
+          {r.city}之战 · {r.won ? '大捷' : '退军'}
+        </div>
+        <h1>
+          {beat === 'honors'
+            ? '战后论功'
+            : beat === 'table'
+              ? '帐前招降'
+              : '疆域战报'}
+        </h1>
+      </header>
+      {beat === 'honors' ? (
+        <section className="honors-spread">
+          <Highlight battle={battle} clip={clip} />
+          <div
+            className={
+              'mvp-portrait' +
+              (promotion && progress === 1 ? ' breakthrough' : '')
             }
-          />
-          <span className="replay-tag">战场回望</span>
-          <div className="caption">{clip.caption}</div>
-        </div>
-      ) : beat === 'mvp' ? (
-        <div
-          className={
-            'reward-stage ' + (promotion && rating >= 1 ? 'promoted' : '')
-          }
-        >
-          <small>{stage}</small>
-          <Emblem h={r.mvp} />
-          <Stars h={r.mvp} />
-          <h3>{r.mvp.name}</h3>
-          <p>
-            {r.won ? '首功名将' : '整军再起'} · {technique(r.mvp)}
-          </p>
-          <div className="rating">
-            <i style={{ width: rating * 100 + '%' }} />
+          >
+            <Portrait name={r.mvp.name} url={r.mvp.portraitUrl} />
+            <div className="mvp-copy">
+              <small>本场首功</small>
+              <Stars h={r.mvp} />
+              <h2>{r.mvp.name}</h2>
+              <p>{technique(r.mvp)}</p>
+              <div className="grade-label">
+                <span>战绩评级</span>
+                <b>
+                  {Math.round(progress * clip.score)} <small>/ 100</small>
+                </b>
+              </div>
+              <div className="grade-track">
+                <i style={{ width: progress * clip.score + '%' }} />
+              </div>
+              <small>
+                武将评级　{r.before.toFixed(1)} → {r.after.toFixed(1)}
+              </small>
+            </div>
+            {promotion && progress === 1 && (
+              <b className="realm-stamp">
+                新星破境 · 晋升{'一二三四五六七'[stars(r.after) - 1]}星
+              </b>
+            )}
           </div>
-          <strong>
-            {(r.before + (r.after - r.before) * rating).toFixed(1)} 评级
-          </strong>
-          {promotion && rating >= 1 && (
-            <h2 className="promotion">
-              破境 · 晋升{'一二三四五六七'[stars(r.after) - 1]}星！
-            </h2>
-          )}
-          <button className="gold" onClick={next}>
-            {r.captive ? '入帐招降' : '查阅战报'} <Icon name="arrow" />
-          </button>
-        </div>
+        </section>
       ) : beat === 'table' && r.captive ? (
-        <div className="reward-stage">
-          <small>{stage}</small>
-          <h3>帐前招降 · {r.captive.name}</h3>
-          <Stars h={r.captive} />
-          <p>
-            潜力 {stars(r.captive.cap)} 星 · 战法 {technique(r.captive)}
-          </p>
-          <div className="chips">
-            {offers.map((o, i) => (
-              <button
-                className={'sub ' + (chips.includes(i) ? 'chosen' : '')}
-                key={o.name}
-                aria-pressed={chips.includes(i)}
-                onClick={() => {
-                  setChips(
-                    chips.includes(i)
-                      ? chips.filter((x) => x !== i)
-                      : [...chips, i],
-                  )
-                  playScaleTick(i + 3)
-                }}
-              >
-                {o.name} +{o.value}
-                <small>{o.cost ? o.cost + ' 库银' : '授予军职'}</small>
-              </button>
-            ))}
+        <section className="negotiation">
+          <div className="prisoner">
+            <Portrait name={r.captive.name} url={r.captive.portraitUrl} />
+            <div className="prisoner-name">
+              <small>帐下俘将</small>
+              <h2>{r.captive.name}</h2>
+              <Stars h={r.captive} />
+              <p>
+                潜力 {stars(r.captive.cap)} 星 · {technique(r.captive)}
+              </p>
+            </div>
           </div>
-          <strong>归附意愿 {terms.will} / 100</strong>
-          <div className="rating will">
-            <i style={{ width: terms.will + '%' }} />
-          </div>
-          <small>意愿满 80 可收编 · 需付 {terms.cost} 银</small>
-          <div className="reward-actions">
-            <button className="sub" onClick={() => resolve('ransom')}>
-              索取赎金
+          <div className="offer-table">
+            <h2>议定归附条件</h2>
+            <label htmlFor="tribute">
+              赏银 <strong>{[0, 160, 320, 480][coins]} 两</strong>
+            </label>
+            <input
+              id="tribute"
+              aria-valuetext={
+                ['不付银两', '安家费', '高额重金', '安家费与重金'][coins]
+              }
+              type="range"
+              min="0"
+              max="3"
+              value={coins}
+              onChange={(e) => {
+                setCoins(Number(e.target.value))
+                playScaleTick(Number(e.target.value))
+              }}
+            />
+            <div className="slider-legend">
+              <span>不付银两</span>
+              <span>安家费</span>
+              <span>重金</span>
+              <span>兼赏</span>
+            </div>
+            <button
+              className="office-chip"
+              aria-pressed={office}
+              onClick={() => {
+                setOffice(!office)
+                playScaleTick(3)
+              }}
+            >
+              <Icon name="crown" /> 许以主将之位{' '}
+              <b>{office ? '✓ ' : ''}意愿 +30</b>
             </button>
-            <button className="sub" onClick={() => resolve('release')}>
-              礼遇放归
-            </button>
+            <div className="grade-label">
+              <span>归附意愿</span>
+              <b>
+                {terms.will} <small>/ 100</small>
+              </b>
+            </div>
+            <div className="grade-track threshold">
+              <i style={{ width: terms.will + '%' }} />
+            </div>
+            <p>收编需 80 意愿 · 库银 {g.silver.toLocaleString()} 两</p>
             <button
               className="gold"
               disabled={terms.will < 80 || terms.cost > g.silver}
               onClick={() => resolve('recruit')}
             >
-              招降入营
+              招降入营 <Icon name="arrow" />
             </button>
+            <div className="alternatives">
+              <button onClick={() => resolve('ransom')}>索取赎金</button>
+              <button onClick={() => resolve('release')}>礼遇放归</button>
+            </div>
           </div>
-        </div>
+        </section>
       ) : (
         <div className="stamp-stage">
           <MapPanel g={g} city={g.target!} select={() => {}} stamp={r.won} />
           {r.won && <StampAudio />}
-          {r.stamped && (
-            <div className="seal-news">
-              <Icon name="flag" size={15} />
-              {g.log[0]}
-            </div>
-          )}
+          {r.stamped && <div className="seal-news">{g.log[0]}</div>}
           <div
-            style={{ left: g.target!.x + '%', top: g.target!.y + '%' }}
             className={'big-seal ' + (r.won ? '' : 'defeat')}
+            style={{ left: g.target!.x + '%', top: g.target!.y + '%' }}
           >
             {r.won ? '克复' + r.city : '鸣金收兵'}
             <small>{r.won ? '疆 土 扩 张' : '休 整 再 战'}</small>
           </div>
         </div>
       )}
-    </section>
+      <footer className="reward-footer">
+        <span>
+          {beat === 'honors'
+            ? '第一拍 · 论功'
+            : beat === 'table'
+              ? '第二拍 · 招降'
+              : '第三拍 · 捷报'}
+        </span>
+        <button className="sub" onClick={next}>
+          {beat === 'table' ? '快进 · 礼遇放归' : '快进'}{' '}
+          <Icon name="next" size={14} />
+        </button>
+      </footer>
+    </main>
   )
 }

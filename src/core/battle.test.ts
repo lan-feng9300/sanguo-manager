@@ -126,3 +126,80 @@ describe('宛城首战', () => {
     expect(clip.caption).not.toMatch(/debug|士气|阵型|hp|NaN|[+-]\d/i)
   })
 })
+
+describe('平原接战与战报重演', () => {
+  it('远离接战时不涨怒，每位武将按自己队伍的战况先后蓄满', () => {
+    const b = first(),
+      readyAt = [0, 0, 0]
+    for (let i = 0; i < 30; i++) b.advance()
+    expect(b.rage).toEqual([30, 30, 30])
+    while (b.tick < 460) {
+      b.advance()
+      b.rage.forEach((v, i) => {
+        if (v === 100 && !readyAt[i]) readyAt[i] = b.tick
+      })
+    }
+    expect(readyAt.every((n) => n > 0)).toBe(true)
+    expect(new Set(readyAt).size).toBe(3)
+  })
+  it('双方接战阵列保持硬间距，完全重合时也能分开', () => {
+    const b = first()
+    b.units[7].x = b.units[1].x
+    b.units[7].y = b.units[1].y
+    for (let tick = 0; tick < 450; tick++) {
+      b.advance()
+      for (const a of b.units)
+        for (const d of b.units.slice(a.id + 1)) {
+          if (a.routed || d.routed) continue
+          const clearance = (a.hero ? 24 : 19) + (d.hero ? 24 : 19)
+          expect(Math.hypot(a.x - d.x, a.y - d.y)).toBeGreaterThan(
+            clearance - 0.85,
+          )
+        }
+    }
+  })
+  it('撞击、恐慌及追捕全程受平地边界约束；回放携带真实命中和时间', () => {
+    const b = first()
+    play(b, true)
+    expect(b.phase).toBe('won')
+    const frames = b.history
+    expect(
+      frames.every((f) =>
+        f.units.every((u) => u.y >= 420 * 0.3 && u.y <= 420 * 0.88),
+      ),
+    ).toBe(true)
+    expect(frames.every((f, i) => !i || f.time >= frames[i - 1].time)).toBe(
+      true,
+    )
+    const clip = b.clip()
+    expect(
+      clip.frames.some((f) =>
+        f.effects.some((e) => e.kind === 'trail' && e.actor === clip.actor),
+      ),
+    ).toBe(true)
+    expect(clip.frames.some((f) => f.units.some((u) => u.flash > 0))).toBe(true)
+    expect(
+      clip.frames.some((f) => f.effects.some((e) => e.label === '破阵！')),
+    ).toBe(true)
+    expect(clip.score).toBeGreaterThan(0)
+    expect(clip.score).toBeLessThanOrEqual(100)
+  })
+  it('连营记录入火击退与持续灼烧战报，回看不再次结算伤害', () => {
+    const b = first()
+    b.rage[2] = 100
+    b.cast(2)
+    for (let i = 0; i < 45; i++) b.advance()
+    expect(b.fires[0].touched).not.toBe(0)
+    expect(
+      b.history.some((f) =>
+        f.effects.some((e) => e.burning && e.label?.startsWith('−')),
+      ),
+    ).toBe(true)
+    const hp = b.survivors(false),
+      rage = b.rage.slice()
+    b.clip()
+    b.clip()
+    expect(b.survivors(false)).toBe(hp)
+    expect(b.rage).toEqual(rage)
+  })
+})

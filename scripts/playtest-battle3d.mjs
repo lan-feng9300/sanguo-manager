@@ -213,7 +213,13 @@ try {
   await page.getByRole('button', { name: '名册 魏延' }).click()
   await page.getByRole('button', { name: '首发 陈到' }).click()
   await page.getByRole('button', { name: '全部', exact: true }).click()
-  await page.getByRole('button', { name: '名册 魏延' }).click()
+  const campRoster = page.getByRole('region', { name: '大军名册' })
+  const weiYan = campRoster.getByRole('button', { name: '名册 魏延' })
+  const nextPage = campRoster.getByRole('button', { name: '下页' })
+  while (!(await weiYan.count()) && await nextPage.isEnabled()) {
+    await nextPage.click()
+  }
+  await weiYan.click()
   await page.getByRole('button', { name: '首发 张飞' }).click()
   assert.equal(await page.locator('[data-camp-slot="starter"][data-camp-slot-index="4"]').getAttribute('data-assigned'), 'zhang-fei')
   await screenshot('00-出征编队')
@@ -270,7 +276,8 @@ try {
   await order('mid', 'push')
   await order('bot', 'attack')
   await at(35)
-  await reinforce(1, 'ma-chao', 'mid')
+  // Send late relief to the right. The exposed center exercises casualty persistence.
+  await reinforce(1, 'ma-chao', 'bot')
 
   await page.waitForFunction(() => {
     const { frame, events } = window.sanguoPlaytest
@@ -284,7 +291,7 @@ try {
   if (await available.count()) {
     const seat = await available.getAttribute('data-reserve-seat')
     const officer = await available.locator('[data-officer]').getAttribute('data-officer')
-    await reinforce(seat, officer, 'mid')
+    await reinforce(seat, officer, 'bot')
   }
   await at(45.12)
   await screenshot('07-45s-破路包抄')
@@ -298,7 +305,7 @@ try {
     return stamp && Number(getComputedStyle(stamp).opacity) >= 0.75
   })
   assert.match(await page.locator('.b3-capture-stamp').innerText(), /阵前生擒\s*·\s*\S+/)
-  assert.match(await page.getByRole('timer').innerText(), /^追亡逐北 · 剩余 [1-8] 秒$/)
+  assert.match(await page.getByRole('timer').innerText(), /^胜局已定，追击争取俘将 · 剩余 [1-8] 秒$/)
   await screenshot('08-终盘封门生擒')
   await page.locator('[data-battle-phase=finished]').waitFor({ timeout: 12_000 })
   const final = await frame()
@@ -308,7 +315,7 @@ try {
   if (highlightError) throw highlightError
   assert.equal(metrics.maxBanners, 1)
   assert.equal(metrics.lowerTierCalls, 0, '仅七星将领可显示名将大字与横幅')
-  assert.ok(metrics.pursuitLabels.length >= 6 && metrics.pursuitLabels.every((s) => /^追亡逐北 · 剩余 [1-8] 秒$/.test(s)))
+  assert.ok(metrics.pursuitLabels.length >= 6 && metrics.pursuitLabels.every((s) => /^胜局已定，追击争取俘将 · 剩余 [1-8] 秒$/.test(s)))
   const capturedNames = timeline.filter((e) => e.kind === 'capture').map((e) => final.squads.find((s) => s.id === e.unitId)?.name)
   assert.ok(capturedNames.length >= 2, '录音复核须覆盖连续生擒')
   assert.ok(metrics.stampLabels.some((label) => label === '阵前生擒 · ' + capturedNames.join('、')))

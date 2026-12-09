@@ -1,0 +1,10 @@
+.battle-explanation { color: #e6d8be; font-size: 13px; line-height: 1.45; }
+.battle-explanation .battle-cause { margin: 0; color: #fff0cc; font-weight: 650; }
+.battle-points { display: flex; flex-wrap: wrap; gap: 0 15px; margin-top: 5px; color: #e5c998; font-variant-numeric: tabular-nums; }
+.battle-points small { flex-basis: 100%; color: #c3b59e; font-size: 12px; }
+.battle-turns { list-style: none; padding: 0; margin: 5px 0 0; }
+.battle-turns li { display: flex; align-items: baseline; gap: 8px; }
+.battle-turns time { color: #d4b578; font: 600 12px/1.4 Georgia, serif; font-variant-numeric: tabular-nums; }
+.battle-explanation .battle-spoils { margin: 5px 0 0; color: #e9c787; }
+.fm-honors > .battle-explanation { padding: 9px 16px; border-bottom: 1px solid #675238; background: #27251d; }
+.fm-honors .battle-turns { display: flex; flex-wrap: wrap; gap: 2px 22px; }

@@ -8,6 +8,7 @@ import { Portrait } from './Portrait'
 import { MapPanel } from './Atlas'
 import { playGongStamp, playScaleTick, unlock } from '../audio/sfx'
 import { CampFace, conditionText } from './Expedition'
+import { BattleExplanation } from './BattleExplanation'
 import { officerPortrait } from '../render3d/officerPortraits'
 import './theater.css'
 
@@ -80,6 +81,7 @@ export function Rewards({
       </header>
       {beat === 'honors' ? (
         <section className="fm-honors" aria-label="全军 0 至 10 分评分">
+          {r.decision && <BattleExplanation decision={r.decision} captures={r.pursuitCaptures} />}
           <div className="fm-honors-header"><div className="fm-mvp" data-mvp={r.mvp.id} data-mvp-promotion={promotion}>
             <CampFace officer={r.mvp} />
             <div><strong>本场首功 · {r.mvp.name}</strong>

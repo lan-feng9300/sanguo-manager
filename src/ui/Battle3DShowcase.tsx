@@ -4,6 +4,8 @@ import {
   type Arm, type Lane, type Side, type Spell, type Squad, type Stance, type ThreeLaneBattle,
 } from '../core/threeLaneBattle'
 import { unlock } from '../audio/sfx'
+import { battleClock as clock, scoreLabels } from '../core/battleDecision'
+import { BattleExplanation } from './BattleExplanation'
 import type { BattleController, Command, SkillCall } from '../render3d/battle3dController'
 import type { Stage } from '../render3d/stage'
 import { loadArmyAssets, type ArmyAssets } from '../render3d/unitAssets'
@@ -29,11 +31,6 @@ const pct = (value: number) => Math.max(0, Math.min(100, value)) + '%'
 const fallbackArt = (assets: ArmyAssets | undefined, officer: Pick<Squad, 'id' | 'arm'>) =>
   assets?.sprite(officer.id === 'jiang-wei' ? 'spear' : officer.arm).image
 
-function clock(time: number) {
-  const seconds = Math.floor(time)
-  return [Math.floor(seconds / 60), seconds % 60].map((v) => String(v).padStart(2, '0')).join(':')
-}
-
 function PortraitArt({ name, src, fallback }: { name: string; src?: string; fallback?: string }) {
   const [failed, setFailed] = useState<string[]>([])
   const image = [src, fallback].find((url) => url && !failed.includes(url))
@@ -51,6 +48,10 @@ function PortraitArt({ name, src, fallback }: { name: string; src?: string; fall
 function Strength({ game }: { game?: ThreeLaneBattle }) {
   const pursuit = game?.winner ? null : game?.pursuit
   const warning = game?.takingOrders && game.ambush && game.tick < game.ambush.endTick ? game.ambush : null
+  const forces = game && { shu: game.forceBalance('shu'), wei: game.forceBalance('wei') }
+  const relief = game?.reliefWindow
+  const limit = THREE_LANE_RULES.duration.limit
+  const lateScores = forces && game?.takingOrders && game.elapsed >= limit - 8 && scoreLabels(forces.shu.score, forces.wei.score)
   return (
     <div className="b3-score" data-battle-hud>
       <div className="b3-tug">
@@ -58,12 +59,15 @@ function Strength({ game }: { game?: ThreeLaneBattle }) {
         <div className="b3-tug-track">
           {(['shu', 'wei'] as const).map((side) => {
             const full = game?.initialStrength[side] ?? TOTAL_STRENGTH[side]
-            const troops = game ? Math.ceil(game.strength(side)) : full
+            const troops = forces?.[side].troops ?? full
+            const count = forces?.[side].fieldCount
             return (
               <div key={side} className={'b3-tug-half ' + side}
                 role="meter" aria-label={(game?.sideName(side) ?? (side === 'shu' ? '蜀' : '魏')) + '军兵力'} aria-valuemin={0} aria-valuemax={full} aria-valuenow={troops}
-                title={troops.toLocaleString() + ' / ' + full.toLocaleString()}>
+                aria-valuetext={'总余兵 ' + troops + '，在阵 ' + (count ?? '—') + ' 队'}
+                title={'总余兵 ' + troops.toLocaleString() + ' / 开战 ' + full.toLocaleString() + '（含后营）'}>
                 <i style={{ width: pct(full ? troops / full * 100 : 0) }} />
+                <span>余兵 {troops.toLocaleString()} · 在阵 {count ?? '—'} 队</span>
               </div>
             )
           })}
@@ -76,17 +80,22 @@ function Strength({ game }: { game?: ThreeLaneBattle }) {
         {warning && game && <p className="b3-ambush-status" role="status" data-enemy-warning>
           敌营急报 · 敌骑将袭{LANE_INFO[warning.lane].label}<span>{Math.ceil((warning.endTick - game.tick) * BATTLE_STEP)} 秒</span>
         </p>}
-        {pursuit && game && (
-          <p className="b3-pursuit-status" role="timer">追亡逐北 · 剩余 {Math.ceil((pursuit.endTick - game.tick) * BATTLE_STEP)} 秒</p>
-        )}
+        {relief && <p className="b3-relief-status" role="status">前线无人 · 还可下令 {relief.seconds} 秒<br />可派{relief.names.join('、')}接应</p>}
+        {lateScores && game && <p className="b3-limit-status">距时限 {Math.ceil(limit - game.elapsed)} 秒 · 当前裁决分<br />
+          蜀 {lateScores.shu} ／ {game.enemyName} {lateScores.wei}</p>}
+        {pursuit && game && <p className="b3-pursuit-status" role="timer" data-pursuer={pursuit.side}>
+          {pursuit.side === 'shu' ? '胜局已定，追击争取俘将' : '我军退败，' + game.enemyName + '军正在追击'} · 剩余 {Math.ceil((pursuit.endTick - game.tick) * BATTLE_STEP)} 秒
+        </p>}
         <div className="b3-advantages" aria-label="三路战线优势">
           {LANES.map((lane) => {
-            const score = (game?.laneAdvantage(lane) ?? 0.5) * 100
+            const situation = game?.laneSituation(lane)
+            const score = (situation?.advantage ?? 0.5) * 100
             const label = LANE_INFO[lane].label
+            const status = !situation?.occupied ? '无人交锋' : situation.transfer ? '援' + LANE_INFO[situation.transfer].label : ''
             return (
-              <div key={lane} title={label + ' · 蜀军优势 ' + Math.round(score) + '%'}>
+              <div key={lane} title={label + ' · ' + (status || '蜀军优势 ' + Math.round(score) + '%')}>
                 <span>{label}</span>
-                <div role="meter" aria-label={label + '蜀军优势'} aria-valuenow={Math.round(score)}><i style={{ width: pct(score) }} /></div>
+                {status ? <small>{status}</small> : <div role="meter" aria-label={label + '蜀军优势'} aria-valuenow={Math.round(score)}><i style={{ width: pct(score) }} /></div>}
               </div>
             )
           })}
@@ -347,9 +356,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
         <section className="b3-result" role="status" data-battle-hud>
           <div>
             <strong>{game.sideName(game.winner)}军得胜</strong>
-            <p>{game.endReason === 'time' ? '时限已至 · 战力占优' : '追击告终'}
-              {!!game.pursuit?.captured.length && (' · 生擒 ' + game.pursuit.captured.map((id) => game.unit(id)?.name).join('、'))}
-            </p>
+            {game.decision && <BattleExplanation decision={game.decision} captures={game.pursuit?.captures} />}
           </div>
           <button type="button" onClick={onComplete ?? reset}>{onComplete ? '战后论功' : '再演一局'}</button>
         </section>

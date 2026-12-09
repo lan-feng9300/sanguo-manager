@@ -1,6 +1,7 @@
 import { Battle } from './battle'
 import { battleOfficerId, campaignOfficerId, initialCamp, type CampFormation } from './campFormation'
-import { DEFAULT_FORMATION, LANES, ROSTER, ThreeLaneBattle, type Formation, type Officer } from './threeLaneBattle'
+import { DEFAULT_FORMATION, LANES, ROSTER, ThreeLaneBattle, survivingTroops, type Formation, type Officer } from './threeLaneBattle'
+import type { BattleDecision, PursuitCapture } from './battleDecision'
 import {
   cities,
   factions,
@@ -55,6 +56,8 @@ export interface Result {
   source: string
   survivors: number
   honors?: BattleHonor[]
+  decision?: BattleDecision
+  pursuitCaptures?: PursuitCapture[]
   engaged?: string[]
   remainingCaptives?: Hero[]
   captiveDispositions?: Record<string, Disposition>
@@ -433,7 +436,7 @@ export class Campaign {
       officer.stamina = Math.max(0, Math.floor(fieldStamina + 1e-8))
       if (s.casualty === 'injured') officer.injured = 3
       if (s.casualty === 'captured') officer.captured = true
-      const survivors = s.state === 'captured' ? 0 : Math.floor(s.troops)
+      const survivors = survivingTroops(s)
       const profile = fieldOfficer(officer)!
       profile.troops = Math.max(0, profile.troops - (s.maxTroops - survivors))
       return {
@@ -455,7 +458,7 @@ export class Campaign {
       if (score !== null) grow(officer, officer.specialty, officer === mvp && won ? 1.6 : 0.5)
     }
     const survivors = honors.reduce((sum, item) => sum + (item.survivors ?? 0), 0)
-    city.soldiers = battle.squads.filter((s) => s.side === 'wei' && s.state !== 'captured').reduce((sum, s) => sum + Math.floor(s.troops), 0)
+    city.soldiers = battle.strength('wei')
     if (!won) origin.soldiers += survivors
     this.morale = Math.max(55, Math.min(100, this.morale + (won ? 4 : -10)))
     const captives = (won ? battle.pursuit?.captured ?? [] : []).map((id) => {
@@ -469,6 +472,7 @@ export class Campaign {
       won, city: city.name, mvp, before, after: mvp.rating, captive: captives[0],
       dealt: captives.length === 0, stamped: false, source: origin.id, survivors,
       honors, engaged, remainingCaptives: captives.slice(1), captiveDispositions: {},
+      decision: battle.decision, pursuitCaptures: battle.pursuit?.captures,
     }
     return this.result
   }

@@ -170,10 +170,22 @@ main.b3-shell {
   background: #31332b;
 }
 .b3-tug-half {
+  position: relative;
   display: flex;
   width: 50%;
   background: #151916;
   overflow: hidden;
+}
+.b3-tug-half > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  white-space: nowrap;
+  color: #fff4da;
+  text-shadow: 0 1px 2px #101410, 1px 0 3px #101410, -1px 0 3px #101410;
+  font: 650 clamp(10px, .94vw, 14px)/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 .b3-tug-half.shu { justify-content: flex-end; }
 .b3-tug-half > i { display: block; transition: width 160ms linear; }
@@ -223,6 +235,14 @@ main.b3-shell {
 .b3-advantages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 3px; }
 .b3-advantages > div { display: flex; align-items: center; gap: 4px; }
 .b3-advantages span { white-space: nowrap; font: 10px var(--b3-serif); color: #dfcaa7; }
+.b3-advantages small { color: #d7cfbc; font: 11px/1.3 var(--b3-serif); white-space: nowrap; }
+.b3-overview .b3-relief-status, .b3-overview .b3-limit-status {
+  margin: 3px 0;
+  font: 600 13px/1.35 var(--b3-serif);
+  color: #efd3a2;
+  font-variant-numeric: tabular-nums;
+}
+.b3-overview .b3-relief-status, .b3-pursuit-status[data-pursuer="wei"] { color: #f2ab8f; }
 .b3-advantages [role="meter"] {
   width: 100%;
   height: 4px;
@@ -506,11 +526,13 @@ main.b3-shell {
 .b3-result {
   z-index: 4;
   display: flex;
-  gap: 20px;
+  width: min(560px, 92vw);
+  gap: 14px;
   align-items: center;
+  justify-content: space-between;
 }
 .b3-result strong { white-space: nowrap; font: 700 23px var(--b3-serif); }
-.b3-result p { margin-top: 2px; color: #d8b685; font-size: 12px; }
+.b3-result .battle-explanation { margin-top: 5px; }
 .b3-result button {
   white-space: nowrap;
   padding: 6px 9px;

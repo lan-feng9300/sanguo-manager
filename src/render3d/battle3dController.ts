@@ -501,7 +501,7 @@ export class BattleController {
   private publishStep(from: number) {
     const { tick, elapsed, winner, events, squads, strategy, pursuit, ambush } = this.game
     window.dispatchEvent(new CustomEvent('sanguo:battle-step', { detail: {
-      tick, elapsed, winner, strategy, ambush, events: events.slice(from),
+      tick, elapsed, winner, strategy, ambush, decision: this.game.decision, events: events.slice(from),
       pursuit: pursuit && { side: pursuit.side, startTick: pursuit.startTick, endTick: pursuit.endTick, captured: [...pursuit.captured] },
       squads: squads.map(({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained }) =>
         ({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained })),

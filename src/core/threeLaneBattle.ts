@@ -1,3 +1,5 @@
+import { decisiveTurns, timeDecision, type BattleDecision, type BattleTurn, type ForceBalance, type PursuitCapture } from './battleDecision'
+
 export const LANES = ['top', 'mid', 'bot'] as const
 export type Lane = (typeof LANES)[number]
 export type Side = 'shu' | 'wei'
@@ -191,7 +193,7 @@ export type OpeningRoute = { unitId: string; kind: TacticalIntent['kind']; point
 type March = { start: Point; target: Point; tick: number; ticks: number; secret?: EdgeLane }
 type Flank = { targetId: string; wing: number; turned: boolean }
 type Raid = { startTick: number; points: Point[]; entry: EdgeLane; targetId?: string }
-type Pursuit = { side: Side; startTick: number; endTick: number; sealed: boolean; captured: string[]; attackers: Squad[]; riders: Squad[] }
+type Pursuit = { side: Side; startTick: number; endTick: number; sealed: boolean; readonly captured: string[]; captures: PursuitCapture[]; attackers: Squad[]; riders: Squad[] }
 type Ambush = { lane: Lane; startTick: number; endTick: number; officerId: string }
 
 export type Squad = Officer & Point & {
@@ -276,6 +278,7 @@ const opponent = (side: Side): Side => side === 'shu' ? 'wei' : 'shu'
 export const holdsLine = (s: Squad) => s.state === 'frontline' || s.state === 'flanking'
 const targetable = (s: Squad) => holdsLine(s) || s.state === 'raiding'
 export const onField = (s: Squad) => targetable(s) || s.state === 'marching'
+export const survivingTroops = (s: Squad) => s.state === 'captured' ? 0 : Math.floor(s.troops)
 const power = (s: Squad) => s.troops * (0.55 + s.morale * 0.0045) * (0.75 + s.stamina * 0.0025)
 
 const edgeFor = (lane: Lane): EdgeLane => lane === 'bot' ? 'bot' : 'top'
@@ -333,6 +336,7 @@ export class ThreeLaneBattle {
   fatigueTest = false
   winner: Side | null = null
   endReason: 'pursuit' | 'time' | null = null
+  decision?: BattleDecision
   pursuit: Pursuit | null = null
   ambush: Ambush | null = null
   readonly formation: Formation
@@ -351,6 +355,7 @@ export class ThreeLaneBattle {
   private readonly fielded = new Set<Side>()
   private readonly ambushAt: number
   private readonly manualOrders = new Set<Lane>()
+  private readonly turningPoints: BattleTurn[] = []
 
   constructor(seed = 316, formation = DEFAULT_FORMATION, stamina: Readonly<Record<string, number>> = {}, setup?: BattleSetup) {
     this.seed = seed >>> 0
@@ -452,18 +457,46 @@ export class ThreeLaneBattle {
   }
 
   strength(side: Side) {
-    return this.squads.filter((s) => s.side === side && s.state !== 'captured').reduce((sum, s) => sum + s.troops, 0)
+    return this.forceBalance(side).troops
   }
 
-  laneAdvantage(lane: Lane) {
+  forceBalance(side: Side): ForceBalance {
+    let troops = 0, fieldCount = 0, fieldScore = 0, rearScore = 0, capturedTroops = 0
+    for (const s of this.squads) {
+      if (s.side !== side) continue
+      if (s.state === 'captured') {
+        capturedTroops += Math.floor(s.troops)
+        continue
+      }
+      troops += survivingTroops(s)
+      if (onField(s)) {
+        fieldCount++
+        fieldScore += s.troops * (0.65 + s.morale * 0.0035)
+      } else rearScore += s.troops * 0.24
+    }
+    return { troops, fieldCount, fieldScore, rearScore, capturedTroops, score: fieldScore + rearScore }
+  }
+
+  laneSituation(lane: Lane) {
     let shu = 0, wei = 0
+    let occupied = false
+    let transfer: Lane | undefined
     for (const s of this.squads) {
       if (s.lane !== lane || !onField(s)) continue
+      occupied = true
+      if (s.flank) {
+        const target = this.unit(s.flank.targetId)
+        if (target && onField(target) && target.lane !== lane) transfer = target.lane
+      }
       const strength = power(s) * (s.state === 'marching' || s.flank ? 0.35 : 1)
       if (s.side === 'shu') shu += strength
       else wei += strength
     }
-    return shu + wei > 0 ? shu / (shu + wei) : 0.5
+    return { advantage: shu + wei > 0 ? shu / (shu + wei) : 0.5, occupied, transfer: shu && wei ? undefined : transfer }
+  }
+
+  laneAdvantage(lane: Lane) {
+    return this.laneSituation(lane).advantage
   }
 
   reserveInSeat(index: number) {
@@ -471,6 +504,17 @@ export class ThreeLaneBattle {
     if (!seat) return
     // Only a successful departure releases the mustered officer's original berth.
     return this.unit(seat.sentId === null ? this.formation.reserves[index] : seat.unitId)
+  }
+
+  private readyReserves() {
+    return this.seats.map((_, i) => this.reserveInSeat(i)).filter((s): s is Squad => s?.state === 'reserve' && s.stamina >= 100)
+  }
+
+  get reliefWindow() {
+    if (!this.takingOrders || this.elapsed >= RULES.duration.earliest ||
+        this.squads.some((s) => s.side === 'shu' && onField(s)) || !this.squads.some((s) => s.side === 'wei' && onField(s))) return
+    const ready = this.readyReserves()
+    if (ready.length) return { names: ready.map((s) => s.name), seconds: Math.ceil(RULES.duration.earliest - this.elapsed) }
   }
 
   reliefPlan(seatIndex: number, lane: Lane, replaceId?: string, secret?: EdgeLane): ReliefPlan {
@@ -518,6 +562,8 @@ export class ThreeLaneBattle {
     s.fighting = false
     s.moving = true
     this.event('withdraw', s)
+    this.turningPoints.push({ kind: 'withdraw', time: this.elapsed, side: s.side, unitId: s.id, lane: s.lane,
+      text: s.name + '从' + LANE_INFO[s.lane].label + '鸣金撤回，保住 ' + survivingTroops(s) + ' 人。' })
     this.report(s.name + LANE_INFO[s.lane].label + '鸣金，撤回大营')
   }
 
@@ -588,6 +634,8 @@ export class ThreeLaneBattle {
     s.state = 'frontline'
     s.nextAttack = this.elapsed + 0.22
     s.chargeArmed = s.role === 'assassin' && s.stars >= 5 ? 'arrival' : null
+    if (this.takingOrders) this.turningPoints.push({ kind: 'rally', time: this.elapsed, side: s.side, unitId: s.id, lane: s.lane,
+      text: s.name + '率 ' + survivingTroops(s) + ' 人驰抵' + LANE_INFO[s.lane].label + '。' })
     if (s.role === 'assassin') s.raidUntil = this.elapsed + RULES.skills.raidSeconds
     if (m.secret && this.takingOrders) {
       this.event('rally', s)
@@ -706,7 +754,7 @@ export class ThreeLaneBattle {
     s.fighting = true
     this.events.push({ kind: 'raid-impact', ...this.impact(s, target), lane: target.lane })
     this.report(s.name + '自' + (raid.entry === 'top' ? '林间' : '平川') + '密道奇袭敌后，直击' + target.name)
-    this.landFlank(s, target)
+    this.landFlank(s, target, raid.entry)
   }
 
   private intendedSupport(s: Squad) {
@@ -883,6 +931,7 @@ export class ThreeLaneBattle {
     }
     if (target.state === 'marching') return true
 
+    const from = s.lane
     s.state = 'frontline'
     s.flank = undefined
     s.lane = target.lane
@@ -892,11 +941,11 @@ export class ThreeLaneBattle {
     face(s, target.x - s.x, target.z - s.z)
     if (archer) return true
 
-    this.landFlank(s, target)
+    this.landFlank(s, target, from)
     return true
   }
 
-  private landFlank(s: Squad, target: Squad) {
+  private landFlank(s: Squad, target: Squad, from: Lane) {
     s.chargeArmed = null
     const obscured = isCavalry(s.arm) && this.enemyFog(s.side, s, target) ? RULES.strategy.fog.enemyChargePower : 1
     const boost = isCavalry(s.arm) ? this.raidBoost(s) : 1
@@ -905,8 +954,15 @@ export class ThreeLaneBattle {
     this.report(s.name + '侧背合围，' + target.name + '军心动摇')
     this.knockback(s, target, (isCavalry(s.arm) ? 0.83 : 0.47) * obscured, RULES.flank.stagger * obscured)
     const before = target.troops
+    const moraleBefore = Math.round(target.morale)
+    const turn: BattleTurn = { kind: 'flank', time: this.elapsed, side: s.side, unitId: s.id, targetId: target.id, lane: target.lane,
+      text: s.name + (from !== target.lane ? '从' + LANE_INFO[from].label + '转援，' : '') + '侧击' + LANE_INFO[target.lane].label + target.name }
+    // The impact may immediately rout the target. Record the hit before that exit.
+    this.turningPoints.push(turn)
     this.hit(s, target, arms[s.arm].damage * RULES.flank.damage * combatModifiers(s, this.order(s)).attack * obscured * boost,
       RULES.flank.morale * obscured)
+    turn.text += moraleBefore > Math.round(target.morale) ? '，士气 ' + moraleBefore + '→' + Math.round(target.morale) + '。'
+      : '，折兵 ' + (Math.floor(before) - Math.floor(target.troops)) + ' 人。'
     this.tryPierce(s, target, before)
     s.nextAttack = this.elapsed + arms[s.arm].interval * 0.62
   }
@@ -1085,6 +1141,10 @@ export class ThreeLaneBattle {
     s.moving = s.state === 'routed'
     s.fighting = false
     this.event('rout', s)
+    const captured = s.state === 'captured'
+    this.turningPoints.push({ kind: captured ? 'captured' : 'rout', time: this.elapsed, side: s.side, unitId: s.id, lane: s.lane,
+      text: s.name + '在' + LANE_INFO[s.lane].label + (captured ? '被俘，所部 ' + Math.floor(s.troops) + ' 人失去战力。'
+        : s.troops > 0 ? '溃退' + (s.casualty === 'injured' ? '，主将重伤。' : '。') : '兵尽阵溃。') })
     this.report(s.name + LANE_INFO[s.lane].label + '溃散' +
       (s.casualty === 'captured' ? '，主将被俘' : s.casualty === 'injured' ? '，主将重伤' : s.troops > 0 ? '，败退回营' : '，兵力耗尽'))
     if (source && holdsLine(source) && source.role === 'assassin' && source.stars >= 5) {
@@ -1214,24 +1274,39 @@ export class ThreeLaneBattle {
       const defender = opponent(side)
       const reinforcements = this.squads.some((s) => s.side === defender && s.state === 'reserve' && (s.reinforcementAt !== undefined || s.ambush))
       const early = this.elapsed < RULES.duration.earliest
-      const canRelieve = defender === 'shu' && early && this.seats.some((seat) => this.unit(seat.unitId)?.state === 'reserve')
+      const canRelieve = defender === 'shu' && !!this.reliefWindow
       if (!reinforcements && !canRelieve && (this.fielded.has(defender) || !early)) {
         this.beginPursuit(side)
         return
       }
     }
     if (this.elapsed < RULES.duration.limit) return
-    const score = (side: Side) => this.squads.filter((s) => s.side === side).reduce((sum, s) =>
-      sum + s.troops * (onField(s) ? (0.65 + s.morale * 0.0035) : 0.24), 0)
-    const winner = shu !== wei ? (shu ? 'shu' : 'wei') : (score('shu') >= score('wei') ? 'shu' : 'wei')
-    this.finish(winner, 'time', '时限已至，' + this.sideName(winner) + '军占优收兵')
+    const forces = { shu: this.forceBalance('shu'), wei: this.forceBalance('wei') }
+    const ruling = timeDecision(forces, this.enemyName)
+    this.decision = { ...ruling, forces, reason: 'time', enemyName: this.enemyName, time: this.elapsed,
+      readyReserves: this.readyReserves().map((s) => s.name), turns: decisiveTurns(this.turningPoints, ruling.winner, false) }
+    this.finish(this.decision, ruling.summary)
   }
 
   private beginPursuit(side: Side) {
-    const gate = campGate(opponent(side))
+    const loser = opponent(side)
+    const gate = campGate(loser)
+    const forces = { shu: this.forceBalance('shu'), wei: this.forceBalance('wei') }
+    const readyReserves = this.readyReserves().map((s) => s.name)
+    const turns = decisiveTurns(this.turningPoints, side, true)
+    const lastExit = turns.at(-1)
+    const line = lastExit ? '最后一队从' + LANE_INFO[lastExit.lane].label + '离阵' : '前线已空'
+    const missed = loser === 'shu' && readyReserves.length > 0
+    const waited = missed && lastExit && lastExit.time < RULES.duration.earliest && this.elapsed >= RULES.duration.earliest
+    const reserves = waited ? '，后营未及补防' : missed ? '，' + readyReserves.join('、') + '仍在后营' : ''
+    const summary = this.sideName(loser) + '军' + line + reserves + '，' + this.sideName(side) + '军以在阵的 ' + forces[side].fieldCount + ' 队赢得会战。'
+    const turningPoints: BattleTurn[] = waited ? [lastExit, { kind: 'relief-expired', time: this.elapsed, side: loser, lane: lastExit.lane,
+      text: '接应期结束，' + readyReserves.join('、') + '仍在后营待命。' }] : turns
+    this.decision = { reason: 'pursuit', winner: side, time: this.elapsed, enemyName: this.enemyName, forces, readyReserves, turns: turningPoints, summary }
     const attackers = this.squads.filter((s) => s.side === side && onField(s)).sort((a, b) => distance(a, gate) - distance(b, gate))
     this.pursuit = {
-      side, startTick: this.tick, endTick: this.tick + ticks(RULES.pursuit.duration), sealed: false, captured: [], attackers,
+      side, startTick: this.tick, endTick: this.tick + ticks(RULES.pursuit.duration), sealed: false, captures: [], attackers,
+      get captured() { return this.captures.map((c) => c.id) },
       riders: attackers.filter((s) => s.arm === 'lightCavalry' && s.stamina === 100),
     }
     this.arrows = []
@@ -1243,7 +1318,7 @@ export class ThreeLaneBattle {
       s.chargeArmed = null
     }
     this.events.push({ kind: 'pursuit', side, at: gate })
-    this.report(this.sideName(opponent(side)) + '军全线溃散，追亡逐北')
+    this.report(this.sideName(loser) + '军前线已空，' + this.sideName(side) + '军开始追击')
   }
 
   private advancePursuit(pursuit: Pursuit, dt: number) {
@@ -1279,7 +1354,7 @@ export class ThreeLaneBattle {
         s.state = 'captured'
         s.moving = false
         s.casualty = 'captured'
-        pursuit.captured.push(s.id)
+        pursuit.captures.push({ id: s.id, name: s.name, method: fire ? 'fire' : 'cavalry' })
         this.events.push({ kind: 'capture', unitId: s.id, side, at: point(s), method: fire ? 'fire' : 'cavalry' })
         this.report((fire ? '火墙封门' : '轻骑截击') + '，阵前生擒' + s.name)
       } else if (moveToward(s, gate, RULES.pursuit.escapeSpeed * dt)) {
@@ -1290,11 +1365,11 @@ export class ThreeLaneBattle {
       }
     }
     if (this.tick >= pursuit.endTick) {
-      this.finish(side, 'pursuit', this.sideName(side) + '军' + (pursuit.sealed ? '破营得胜' : '追击得胜') + '，' + this.city + '会战告终')
+      this.finish(this.decision!, this.sideName(side) + '军追击告终，生擒 ' + pursuit.captures.length + ' 将')
     }
   }
 
-  private finish(side: Side, reason: 'pursuit' | 'time', report: string) {
+  private finish({ winner: side, reason }: BattleDecision, report: string) {
     this.winner = side
     this.endReason = reason
     for (const s of this.squads) s.fighting = s.moving = false

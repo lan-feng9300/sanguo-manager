@@ -1,47 +1,79 @@
-import { useState, useCallback } from 'react'
+import { lazy, Suspense, useState, useCallback } from 'react'
 import { Campaign } from '../core/campaign'
-import { soundOn, unlock, playWarDrum } from '../audio/sfx'
+import { completeCamp } from '../core/campFormation'
+import { soundOn, unlock } from '../audio/sfx'
 import { MapPanel, Intel, RosterStrip } from './Atlas'
-import { War } from './War'
 import { Rewards } from './Rewards'
-import { Recruitment, Barracks } from './Preparation'
+import { Recruitment } from './Preparation'
 import { Icon } from './Art'
-type Page = 'map' | 'scout' | 'army' | 'war' | 'reward'
+import { Expedition, ExpeditionRoster } from './Expedition'
+type Page = 'map' | 'scout' | 'war' | 'reward' | 'expedition'
+const War = lazy(() => import('./War').then(({ War }) => ({ default: War })))
+const campaignKey = 'sanguo-manager:campaign-v1'
 const tabs = [
   ['map', 'map', '天下沙盘'],
   ['scout', 'scroll', '求贤台'],
-  ['army', 'army', '武将营'],
+  ['expedition', 'army', '武将营'],
 ] as const
-export function App() {
-  const [g, setCampaign] = useState(() => new Campaign()),
-    [page, setPage] = useState<Page>('map'),
-    [id, select] = useState('wan'),
+function loadCampaign(rehearsal: boolean, muster = rehearsal) {
+  if (!rehearsal) {
+    try {
+      const raw = window.localStorage.getItem(campaignKey)
+      const campaign = raw && Campaign.restore(JSON.parse(raw))
+      if (campaign) return campaign
+    } catch {
+      // An unavailable or obsolete save still allows a new local campaign.
+    }
+  }
+  const campaign = new Campaign(207, true, rehearsal)
+  const formation = muster && completeCamp(campaign.formation, true)
+  if (formation) campaign.startThreeLane(formation)
+  return campaign
+}
+
+export function App({ rehearsal = false }: { rehearsal?: boolean }) {
+  const [g, setCampaign] = useState(() => loadCampaign(rehearsal)),
+    [page, setPage] = useState<Page>(() => g.threeLaneBattle ? 'war' : rehearsal ? 'expedition' : g.result && !g.result.stamped && g.target ? 'reward' : 'map'),
+    [id, select] = useState(() => g.target?.id ?? 'wan'),
     [audio, setAudio] = useState(true),
     [logs, setLogs] = useState(false),
     [, setRevision] = useState(0)
-  const refresh = useCallback(() => setRevision((v) => v + 1), []),
+  const refresh = useCallback(() => {
+    // Expended troops and provisions become durable together with the completed battle result.
+    if (!rehearsal && (!g.inBattle || g.result)) {
+      try { window.localStorage.setItem(campaignKey, JSON.stringify(g.snapshot())) } catch { /* Keep the current session playable. */ }
+    }
+    setRevision((v) => v + 1)
+  }, [g, rehearsal]),
     c = g.cities.find((v) => v.id === id)!
   const done = useCallback(() => setPage('map'), [])
   const restart = () => {
-    setCampaign(new Campaign(g.rng.int(2 ** 31)))
+    setCampaign(loadCampaign(true, false))
     select('wan')
-    setPage('map')
+    setPage('expedition')
     setLogs(false)
   }
-  if (page === 'war')
+  if (page === 'expedition')
+    return <Expedition campaign={g} city={c} rehearsal={rehearsal} back={done} ready={() => setPage('war')} changed={refresh} />
+  if (page === 'war' && g.threeLaneBattle)
     return (
-      <War
-        b={g.battle!}
-        done={() => {
-          g.settle()
-          setPage('reward')
-        }}
-      />
+      <Suspense fallback={<main>正在集结兵马…</main>}>
+        <War battle={g.threeLaneBattle} opening={!rehearsal || Object.keys(g.formation.tacticalIntents).length > 0}
+          finish={() => {
+            if (!g.settleThreeLane()) return
+            refresh()
+            setPage('reward')
+          }}
+          back={() => {
+            if (g.cancelUnstartedBattle()) setPage('expedition')
+          }} />
+      </Suspense>
     )
   if (page === 'reward') return <Rewards g={g} done={done} changed={refresh} />
   return (
     <div
-      className="app"
+      className="app campaign-app"
+      data-campaign-page={page}
       onPointerDownCapture={unlock}
       onKeyDownCapture={unlock}
     >
@@ -106,12 +138,11 @@ export function App() {
                   : '武将列传'}
             </h1>
           </div>
-          <div className="turn">
+          <div className="turn" data-campaign-turn={g.turn}>
             <Icon name="sun" size={21} />
             <div>
               <small>
-                春 ·{' '}
-                {['', '正月上旬', '正月中旬', '正月下旬', '二月上旬'][g.turn]}
+                {['上旬', '中旬', '下旬'][(g.turn - 1) % 3]}
               </small>
               <b>第 {String(g.turn).padStart(2, '0')} 旬</b>
             </div>
@@ -148,36 +179,22 @@ export function App() {
               <Intel
                 g={g}
                 c={c}
-                manage={() => setPage('army')}
-                start={() => {
-                  if (g.start(id)) {
-                    playWarDrum()
-                    setPage('war')
-                  }
-                }}
+                manage={() => setPage('expedition')}
+                start={() => setPage('expedition')}
               />
             </div>
-            <RosterStrip g={g} manage={() => setPage('army')} />
+            {g.result?.honors ? <ExpeditionRoster honors={g.result.honors} roster={g.roster} /> : <RosterStrip g={g} manage={() => setPage('expedition')} />}
             <div className="dispatch">
               <button className="textbtn" onClick={() => setLogs(!logs)}>
                 <Icon name="book" /> 战役纪事 <Icon name="next" size={12} />
               </button>
               <span>{g.log[0]}</span>
-              {g.south ? (
-                <button
-                  className="sub"
-                  onClick={() => {
-                    g.advanceTurn()
-                    refresh()
-                  }}
-                >
-                  休整一旬 <Icon name="next" size={13} />
-                </button>
-              ) : (
-                <button className="gold" onClick={restart}>
-                  重开战役 <Icon name="repeat" size={15} />
-                </button>
-              )}
+              {rehearsal ? <button className="sub" onClick={restart}><Icon name="target" />重开宛城演武</button> :
+                <a className="sub" href="/?show=battle3d"><Icon name="target" />阵前演武</a>}
+              <button className="sub" onClick={() => {
+                g.advanceTurn()
+                refresh()
+              }}>休整一旬 <Icon name="next" size={13} /></button>
             </div>
             {logs && (
               <ul className="log">
@@ -187,11 +204,7 @@ export function App() {
               </ul>
             )}
           </>
-        ) : page === 'scout' ? (
-          <Recruitment g={g} refresh={refresh} manage={() => setPage('army')} />
-        ) : (
-          <Barracks g={g} refresh={refresh} back={done} />
-        )}
+        ) : <Recruitment g={g} refresh={refresh} manage={() => setPage('expedition')} />}
       </main>
     </div>
   )

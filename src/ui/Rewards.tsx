@@ -1,84 +1,16 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { offers, type Campaign, type Disposition } from '../core/campaign'
 import { stars } from '../core/model'
-import { technique, type Battle, type Clip } from '../core/battle'
-import { field, replayCamera, type Camera } from '../render/battlefield'
+import { technique } from '../core/battle'
+import { battleOfficerId } from '../core/campFormation'
 import { Icon, Stars } from './Art'
 import { Portrait } from './Portrait'
 import { MapPanel } from './Atlas'
-import { Surface } from './Surface'
-import { StampAudio } from './War'
-import { playScaleTick } from '../audio/sfx'
+import { playGongStamp, playScaleTick, unlock } from '../audio/sfx'
+import { CampFace, conditionText } from './Expedition'
+import { officerPortrait } from '../render3d/officerPortraits'
+import './theater.css'
 
-function Highlight({ battle, clip }: { battle: Battle; clip: Clip }) {
-  const start = useRef<number | null>(null),
-    previous = useRef(-1),
-    lastDraw = useRef(0),
-    camera = useRef<Camera | null>(null)
-  return (
-    <div className="highlight">
-      <Surface
-        label="四秒锁镜慢动作实战回放"
-        draw={(ctx, w, h, time) => {
-          start.current ??= time
-          const phase = ((time - start.current) % 4) / 4
-          // Give half the loop to the second containing the actual impact.
-          const position =
-            phase < 0.25
-              ? phase * 120
-              : phase < 0.75
-                ? 30 + (phase - 0.25) * 40
-                : 50 + (phase - 0.75) * 116
-          const index = Math.floor(position),
-            fraction = position - index
-          const current = clip.frames[index],
-            next = clip.frames[Math.min(79, index + 1)]
-          const dt = (next.time - current.time) * fraction
-          const f = {
-            ...current,
-            time: current.time + dt,
-            units: current.units.map((u, i) => ({
-              ...u,
-              x: u.x + (next.units[i].x - u.x) * fraction,
-              y: u.y + (next.units[i].y - u.y) * fraction,
-            })),
-            effects: current.effects.map((e) => ({
-              ...e,
-              life: Math.max(0, e.life - dt),
-            })),
-            fires: current.fires.map((fire) => ({
-              ...fire,
-              age: fire.age + dt,
-            })),
-          }
-          const target = replayCamera(f, clip.actor, clip.target)
-          if (!camera.current || index < previous.current)
-            camera.current = target
-          const follow = 1 - Math.exp(-15 * (time - lastDraw.current))
-          for (const k of ['x', 'y', 'zoom'] as const)
-            camera.current[k] += (target[k] - camera.current[k]) * follow
-          lastDraw.current = time
-          previous.current = index
-          field(ctx, w, h, f, battle, f.time, camera.current)
-        }}
-      />
-      <div className="film-tag">
-        <i /> 战场回望
-      </div>
-      <button
-        className="film-restart"
-        onClick={() => {
-          start.current = null
-          previous.current = -1
-          camera.current = null
-        }}
-      >
-        <Icon name="repeat" size={13} /> 重播
-      </button>
-      <p className="film-caption">{clip.caption}</p>
-    </div>
-  )
-}
 export function Rewards({
   g,
   done,
@@ -90,11 +22,8 @@ export function Rewards({
 }) {
   const [beat, setBeat] = useState<'honors' | 'table' | 'seal'>('honors'),
     [coins, setCoins] = useState(0),
-    [office, setOffice] = useState(false),
-    [progress, setProgress] = useState(0)
-  const r = g.result!,
-    battle = useMemo(() => g.battle!, [g]),
-    clip = useMemo(() => battle.clip(), [battle])
+    [office, setOffice] = useState(false)
+  const r = g.result!
   const chips = [
       ...(coins === 1 ? [0] : coins === 2 ? [1] : coins === 3 ? [0, 1] : []),
       ...(office ? [2] : []),
@@ -102,29 +31,27 @@ export function Rewards({
     terms = g.terms(chips)
   const promotion = stars(r.after) > stars(r.before)
   function resolve(action: Disposition) {
-    if (g.dispose(action, chips)) setBeat('seal')
+    if (!g.dispose(action, chips)) return
+    if (r.dealt) setBeat('seal')
+    setCoins(0)
+    setOffice(false)
+    changed()
   }
   function next() {
-    if (beat === 'honors') setBeat(r.captive ? 'table' : 'seal')
+    if (beat === 'honors') setBeat(r.captive && !r.dealt ? 'table' : 'seal')
     else if (beat === 'table') resolve('release')
     else {
-      g.stamp()
+      if (g.stamp()) changed()
       done()
     }
   }
   useEffect(() => {
     if (beat === 'honors') {
-      let n = 0
-      const id = setInterval(() => {
-        n++
-        setProgress(n / 16)
-        if (n % 2 === 0) playScaleTick(n / 2)
-        if (n >= 16) clearInterval(id)
-      }, 100)
-      return () => clearInterval(id)
+      playScaleTick(1)
     }
     if (beat === 'seal') {
       const impact = setTimeout(() => {
+          if (r.won) playGongStamp()
           g.stamp()
           changed()
         }, 300),
@@ -134,10 +61,10 @@ export function Rewards({
         clearTimeout(finish)
       }
     }
-  }, [beat, g, changed, done])
+  }, [beat, g, changed, done, r.won])
 
   return (
-    <main className={'spoils ' + beat}>
+    <main className={'spoils ' + beat} onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
       <header className="spoils-heading">
         <div className="chapter">
           <i />
@@ -152,44 +79,30 @@ export function Rewards({
         </h1>
       </header>
       {beat === 'honors' ? (
-        <section className="honors-spread">
-          <Highlight battle={battle} clip={clip} />
-          <div
-            className={
-              'mvp-portrait' +
-              (promotion && progress === 1 ? ' breakthrough' : '')
-            }
-          >
-            <Portrait name={r.mvp.name} url={r.mvp.portraitUrl} />
-            <div className="mvp-copy">
-              <small>本场首功</small>
-              <Stars h={r.mvp} />
-              <h2>{r.mvp.name}</h2>
-              <p>{technique(r.mvp)}</p>
-              <div className="grade-label">
-                <span>战绩评级</span>
-                <b>
-                  {Math.round(progress * clip.score)} <small>/ 100</small>
-                </b>
-              </div>
-              <div className="grade-track">
-                <i style={{ width: progress * clip.score + '%' }} />
-              </div>
-              <small>
-                武将评级　{r.before.toFixed(1)} → {r.after.toFixed(1)}
-              </small>
+        <section className="fm-honors" aria-label="全军 0 至 10 分评分">
+          <div className="fm-honors-header"><div className="fm-mvp" data-mvp={r.mvp.id} data-mvp-promotion={promotion}>
+            <CampFace officer={r.mvp} />
+            <div><strong>本场首功 · {r.mvp.name}</strong>
+              <small>武将评级 {r.before.toFixed(1)} → {r.after.toFixed(1)}</small>
+              {promotion && <em> · 破境升至{stars(r.after)}星</em>}
             </div>
-            {promotion && progress === 1 && (
-              <b className="realm-stamp">
-                新星破境 · 晋升{'一二三四五六七'[stars(r.after) - 1]}星
-              </b>
-            )}
-          </div>
+          </div><span>全军余兵 {r.survivors.toLocaleString()}</span></div>
+          <table>
+            <thead><tr><th scope="col">武将</th><th scope="col">评分 / 10</th><th scope="col">杀伤</th><th scope="col">余兵</th><th scope="col">战后状态</th></tr></thead>
+            <tbody>{r.honors?.map(({ officer, score, damage, survivors }) => (
+              <tr key={officer.id} data-honor={officer.id} data-rating={score ?? 'bench'} data-stamina={officer.stamina}
+                data-injured={officer.injured} data-captured={!!officer.captured} data-survivors={survivors ?? ''}>
+                <th scope="row">{officer.name}</th><td>{score === null ? '未出战' : score.toFixed(1)}</td>
+                <td>{score === null ? '—' : Math.round(damage).toLocaleString()}</td><td>{survivors?.toLocaleString() ?? '—'}</td>
+                <td>{conditionText(officer)}{(officer.captured || officer.injured > 0) && ' · 体能 ' + officer.stamina + '%'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
         </section>
       ) : beat === 'table' && r.captive ? (
         <section className="negotiation">
           <div className="prisoner">
-            <Portrait name={r.captive.name} url={r.captive.portraitUrl} />
+            <Portrait name={r.captive.name} url={r.captive.portraitUrl ?? officerPortrait(battleOfficerId(r.captive.id))} />
             <div className="prisoner-name">
               <small>帐下俘将</small>
               <h2>{r.captive.name}</h2>
@@ -261,8 +174,7 @@ export function Rewards({
       ) : (
         <div className="stamp-stage">
           <MapPanel g={g} city={g.target!} select={() => {}} stamp={r.won} />
-          {r.won && <StampAudio />}
-          {r.stamped && <div className="seal-news">{g.log[0]}</div>}
+          {r.stamped && <div className="seal-news">{r.won ? '克复' + r.city + ' · 驻军 ' + r.survivors.toLocaleString() : '败军已返回大营'}</div>}
           <div
             className={'big-seal ' + (r.won ? '' : 'defeat')}
             style={{ left: g.target!.x + '%', top: g.target!.y + '%' }}
@@ -281,7 +193,9 @@ export function Rewards({
               : '第三拍 · 捷报'}
         </span>
         <button className="sub" onClick={next}>
-          {beat === 'table' ? '快进 · 礼遇放归' : '快进'}{' '}
+          {beat === 'table' ? '快进 · 礼遇放归' : beat === 'honors'
+            ? r.captive && !r.dealt ? '前往帐前招降' : '查看疆域战报'
+            : '返回沙盘'}{' '}
           <Icon name="next" size={14} />
         </button>
       </footer>

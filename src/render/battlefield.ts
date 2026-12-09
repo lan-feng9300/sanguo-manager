@@ -1,207 +1,46 @@
-import {
-  GROUND_MIN,
-  GROUND_MAX,
-  fireRadius,
-  focus,
-  type Battle,
-  type Frame,
-  type Unit,
-} from '../core/battle'
+import { Crowd } from './crowd'
+import { drawCrowd } from './crowdArt'
+import type { Lens } from './cinema'
+import { fireRadius, type Battle, type Frame } from '../core/battle'
+import { battleLandscape } from './heroArt'
 const plain = new Image()
-plain.src = '/art/battlefield-plain.jpg'
+plain.src = battleLandscape
 type C = CanvasRenderingContext2D
-function soldier(c: C, u: Unit, x: number, y: number, i: number, t: number) {
-  const side = u.ally ? 1 : -1,
-    fill = u.routed ? '#d0c4a4' : u.ally ? '#66938b' : '#b76446'
-  c.save()
-  c.translate(x, y + Math.sin(t * 7 + i) * 0.55)
-  c.scale(side, 1)
-  c.fillStyle = '#18191060'
-  c.beginPath()
-  c.ellipse(0, 3, 5.8, 1.8, -0.12, 0, 7)
-  c.fill()
-  const stroke = (
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    col: string,
-    width: number,
-  ) => {
-    c.beginPath()
-    c.moveTo(x1, y1)
-    c.lineTo(x2, y2)
-    c.strokeStyle = col
-    c.lineWidth = width
-    c.stroke()
-  }
-  stroke(-1, 0, -2.2, 4, '#332d21', 1.6)
-  stroke(1, 0, 2.2, 3.5, '#332d21', 1.5)
-  if (u.arm === '骑') {
-    c.fillStyle = i % 3 ? '#766041' : '#938264'
-    c.beginPath()
-    c.ellipse(-0.5, 0, 5.4, 2.4, 0, 0, 7)
-    c.fill()
-    c.beginPath()
-    c.moveTo(2, 0)
-    c.lineTo(4, -6)
-    c.lineTo(7, -5)
-    c.lineTo(7, -3)
-    c.lineTo(5, -3)
-    c.lineTo(4, 1)
-    c.fill()
-    stroke(-4, 0, -7, 2, '#3a3528', 1.6)
-    c.translate(0, -2)
-  }
-  c.fillStyle = fill
-  c.beginPath()
-  c.moveTo(-2.3, -5)
-  c.quadraticCurveTo(0, -6.5, 2.1, -5)
-  c.lineTo(2.7, 0.8)
-  c.lineTo(-3, 0.5)
-  c.fill()
-  stroke(-1.7, -1.7, 1.8, -1.7, '#dfc092', 0.7)
-  c.fillStyle = '#dfbe8c'
-  c.beginPath()
-  c.arc(0.35, -6.3, 1.55, 0, 7)
-  c.fill()
-  c.fillStyle = u.ally ? '#575e53' : '#625347'
-  c.beginPath()
-  c.arc(0, -7, 2, Math.PI, 2 * Math.PI)
-  c.fill()
-  stroke(-2, -7, 2.5, -7, '#c7b48d', 0.65)
-  if (u.arm === '弓') {
-    c.strokeStyle = '#d2b583'
-    c.lineWidth = 0.8
-    c.beginPath()
-    c.moveTo(3, -7)
-    c.quadraticCurveTo(8, -4, 3, 0)
-    c.lineTo(3, -7)
-    c.stroke()
-  } else if (u.arm === '盾') {
-    c.fillStyle = '#8c7853'
-    c.strokeStyle = '#c6ad7d'
-    c.lineWidth = 0.65
-    c.beginPath()
-    c.ellipse(2.9, -2, 2.2, 3.4, -0.2, 0, 7)
-    c.fill()
-    c.stroke()
-  } else {
-    stroke(1.4, -1.5, 7, -9.4, '#bda47b', 0.8)
-    stroke(6, -8, 8, -11, '#f0d6a0', 1.1)
-  }
-  c.restore()
-}
-function formation(c: C, u: Unit, t: number, screenScale: number) {
-  c.save()
-  c.translate(u.x, u.y)
-  const special = !!u.hero && (u.star >= 6 || u.id === 0),
-    s = special ? 1.38 : 1
-  c.scale(s, s)
-  c.fillStyle = '#1a130d65'
-  c.beginPath()
-  c.ellipse(0, 2, 20, 8, 0, 0, 2 * Math.PI)
-  c.fill()
-  if (special) {
-    c.lineWidth = 0.9
-    c.strokeStyle = '#ecc97a'
-    c.fillStyle = '#d2b36215'
-    c.beginPath()
-    c.ellipse(0, 0, 22, 14, 0, 0, 7)
-    c.fill()
-    c.stroke()
-  }
-  const count = Math.max(1, Math.ceil((u.hp / u.max) * 16))
-  for (let i = 0; i < count; i++) {
-    const drift = u.routed ? Math.sin(i * 4) * 10 : 0
-    soldier(
-      c,
-      u,
-      ((i % 4) - 1.5) * 7 + drift,
-      (Math.floor(i / 4) - 1.5) * 5 + drift,
-      i,
-      u.moving ? t : i * 0.13,
-    )
-  }
-  c.strokeStyle = '#d8c38d'
-  c.beginPath()
-  c.moveTo(-13, 1)
-  c.lineTo(-13, -25)
-  c.stroke()
-  c.fillStyle = u.routed ? '#ece7cf' : u.ally ? '#327e6c' : '#a6482d'
-  c.beginPath()
-  c.moveTo(-12, -25)
-  c.lineTo(2, -24 + Math.sin(t * 4))
-  c.lineTo(-2, -19)
-  c.lineTo(2, -15)
-  c.lineTo(-12, -16)
-  c.fill()
-  if (u.flash > 0) {
-    c.globalCompositeOperation = 'screen'
-    c.fillStyle = 'rgba(255,248,214,' + (u.flash / 0.08) * 0.78 + ')'
-    for (let i = 0; i < count; i++) {
-      const x = ((i % 4) - 1.5) * 7,
-        y = (Math.floor(i / 4) - 1.5) * 5
-      c.beginPath()
-      c.ellipse(x, y - 3, 2.2, 5, 0, 0, 7)
-      c.fill()
-    }
-  }
-  c.restore()
-  const barY = special ? -34 : -28
-  c.fillStyle = '#171612e8'
-  c.fillRect(u.x - 19, u.y + barY, 38, 6)
-  c.fillStyle = u.ally ? '#72cbb0' : '#e58a71'
-  c.fillRect(u.x - 18, u.y + barY + 1, (36 * u.hp) / (u.max || 1), 2)
-  c.fillStyle = '#e2bd68'
-  c.fillRect(u.x - 18, u.y + barY + 4, (36 * Math.max(0, u.morale)) / 100, 1)
-  if (u.confusion > 0) {
-    c.font = 'bold 14px serif'
-    c.fillStyle = '#ffe69b'
-    c.fillText('✦', u.x + 14 * Math.cos(t * 6), u.y + barY - 6)
-  }
-  if (special || u.id === 6) {
-    const label = (special ? '★' + u.star + ' ' : '') + u.name
-    const fontSize = Math.max(11, 10 / screenScale),
-      height = fontSize + 4,
-      top = u.y + barY - 3 - height
-    c.font = 'bold ' + fontSize + 'px "Songti SC",serif'
-    const w = c.measureText(label).width + 12
-    c.fillStyle = '#171a16ed'
-    c.fillRect(u.x - w / 2, top, w, height)
-    c.strokeStyle = special ? '#b79553' : '#a6634d'
-    c.strokeRect(u.x - w / 2, top, w, height)
-    c.fillStyle = '#f0dbab'
-    c.textAlign = 'center'
-    c.fillText(label, u.x, top + fontSize + 1)
-  }
-}
-export interface Camera {
-  x: number
-  y: number
-  zoom: number
-}
-export function replayCamera(
-  frame: Frame,
-  actor: number,
-  target: number,
-): Camera {
-  const center = focus(frame, actor, target),
-    a = frame.units[actor],
-    b = frame.units[target]
-  const zoom = Math.max(
-    1,
-    Math.min(
-      1.95,
-      740 / (Math.abs(a.x - b.x) + 95),
-      310 / (Math.abs(a.y - b.y) + 85),
-    ),
+const crowds = new WeakMap<Battle, Crowd>()
+const vignette = new WeakMap<
+  C,
+  { w: number; h: number; gradient: CanvasGradient }
+>()
+function edgeShade(c: C, w: number, h: number) {
+  const cached = vignette.get(c)
+  if (cached?.w === w && cached.h === h) return cached.gradient
+  const gradient = c.createRadialGradient(
+    w * 0.5,
+    h * 0.48,
+    h * 0.2,
+    w * 0.5,
+    h * 0.48,
+    Math.max(w, h) * 0.62,
   )
-  return {
-    x: Math.max(450 / zoom, Math.min(900 - 450 / zoom, center.x)),
-    y: Math.max(210 / zoom, Math.min(420 - 210 / zoom, center.y - 15)),
-    zoom,
+  gradient.addColorStop(0, 'transparent')
+  gradient.addColorStop(1, '#1e120c8a')
+  vignette.set(c, { w, h, gradient })
+  return gradient
+}
+function crowdFor(b: Battle) {
+  let crowd = crowds.get(b)
+  if (!crowd) {
+    crowd = new Crowd(b.history[0])
+    crowds.set(b, crowd)
   }
+  crowd.index(b.history)
+  return crowd
+}
+function lineArrow(c: C, x: number, y: number) {
+  c.beginPath()
+  c.moveTo(x - 3, y - 7)
+  c.lineTo(x, y)
+  c.stroke()
 }
 function sparks(c: C, x: number, y: number, p: number, n: number) {
   for (let i = 0; i < n; i++) {
@@ -227,12 +66,12 @@ function report(
 ) {
   c.save()
   c.translate(x, y - 28 - p * 28)
-  const scale = 1 + Math.sin(Math.min(1, p * 3) * Math.PI) * 0.32
+  const scale = 1 + Math.sin(Math.min(1, p * 3) * Math.PI) * 0.16
   c.scale(scale, scale)
   c.textAlign = 'center'
-  c.font = 'bold 14px "Kaiti SC",serif'
+  c.font = /^−/.test(text) ? '600 9px sans-serif' : 'bold 12px "Kaiti SC",serif'
   c.strokeStyle = '#3d231c'
-  c.lineWidth = 2.4
+  c.lineWidth = 1.4
   c.strokeText(text, 0, 0)
   c.fillStyle = burning
     ? '#ff8a60'
@@ -249,11 +88,15 @@ export function field(
   frame: Frame,
   b: Battle,
   t: number,
-  camera?: Camera,
+  camera?: Lens,
+  playback = false,
 ) {
   c.save()
   if (camera) {
-    c.translate(w * 0.5, h * 0.5)
+    c.translate(
+      w * 0.5 + Math.sin(camera.hitAge * 161) * camera.shake * 6,
+      h * 0.5 + Math.cos(camera.hitAge * 137) * camera.shake * 4,
+    )
     c.scale(camera.zoom, camera.zoom)
     c.translate((-camera.x * w) / 900, (-camera.y * h) / 420)
   }
@@ -261,16 +104,16 @@ export function field(
     const scale = Math.max(w / plain.width, h / plain.height),
       dw = plain.width * scale,
       dh = plain.height * scale
-    c.drawImage(plain, (w - dw) / 2, (h - dh) / 2, dw, dh)
+    c.drawImage(plain, (w - dw) / 2, (h - dh) * 0.12, dw, dh)
   } else {
-    c.fillStyle = '#66533b'
+    c.fillStyle = '#676f57'
     c.fillRect(0, 0, w, h)
   }
   c.scale(w / 900, h / 420)
   const haze = c.createLinearGradient(0, 0, 0, 420)
-  haze.addColorStop(0, '#251c1640')
-  haze.addColorStop(0.45, '#38241008')
-  haze.addColorStop(1, '#1a130e42')
+  haze.addColorStop(0, '#11242628')
+  haze.addColorStop(0.45, '#23382400')
+  haze.addColorStop(1, '#18271948')
   c.fillStyle = haze
   c.fillRect(0, 0, 900, 420)
   for (const f of frame.fires) {
@@ -281,6 +124,54 @@ export function field(
     g.addColorStop(1, '#fb9d2200')
     c.fillStyle = g
     c.fillRect(f.x - r, f.y - r, r * 2, r * 2)
+    if (f.age < 1.45) {
+      c.save()
+      c.translate(f.x, f.y)
+      c.scale(1, 0.52)
+      c.globalCompositeOperation = 'lighter'
+      c.strokeStyle = 'rgba(250,190,91,' + Math.max(0, 1 - f.age / 1.45) + ')'
+      c.lineWidth = 1.8
+      for (let ring = 0; ring < 2; ring++) {
+        c.beginPath()
+        c.arc(0, 0, r * (0.66 + ring * 0.23), 0, Math.PI * 2)
+        c.stroke()
+      }
+      c.rotate(f.age * 0.6)
+      c.beginPath()
+      for (let i = 0; i < 9; i++) {
+        const angle = (i * 3 * Math.PI) / 4
+        c.lineTo(Math.cos(angle) * r * 0.82, Math.sin(angle) * r * 0.82)
+      }
+      c.stroke()
+      c.restore()
+      for (let k = 0; k < 7; k++) {
+        const px = f.x + Math.cos(k * 2.4) * k * 7,
+          py = f.y + Math.sin(k * 2.4) * k * 5
+        const height =
+          (45 + k * 4) * Math.sin(Math.min(1, f.age / 0.88) * Math.PI)
+        if (height < 1) continue
+        c.save()
+        c.globalCompositeOperation = 'lighter'
+        const heat = c.createLinearGradient(px, py, px, py - height)
+        heat.addColorStop(0, '#ffa927dd')
+        heat.addColorStop(0.4, '#ff7926d0')
+        heat.addColorStop(1, '#ff421300')
+        c.fillStyle = heat
+        c.beginPath()
+        c.moveTo(px - 11, py)
+        c.bezierCurveTo(
+          px - 14,
+          py - height * 0.5,
+          px + 12,
+          py - height * 0.76,
+          px,
+          py - height,
+        )
+        c.quadraticCurveTo(px + 22, py - height * 0.35, px + 8, py)
+        c.fill()
+        c.restore()
+      }
+    }
     for (let i = 0; i < 75; i++) {
       const a = i * 2.4,
         rr = Math.sqrt(i / 75) * r * 0.95,
@@ -310,69 +201,34 @@ export function field(
       }
     }
   }
-  const pixelScale = Math.min(w / 900, h / 420)
-  for (const e of frame.effects
-    .filter((e) => e.kind === 'trail' && e.actor !== undefined)
-    .slice(-8)) {
-    const life = e.life / e.max
-    c.save()
-    c.globalAlpha = life * 0.35
-    c.translate(e.x, e.y)
-    c.scale(pixelScale / (w / 900), pixelScale / (h / 420))
-    for (let i = 0; i < 7; i++)
-      soldier(
-        c,
-        frame.units[e.actor!],
-        (i % 3) * 5 - 5,
-        Math.floor(i / 3) * 4,
-        i,
-        t,
-      )
-    c.restore()
-  }
-  for (const u of [...frame.units].sort((a, b) => a.y - b.y)) {
-    c.save()
-    c.translate(u.x, u.y)
-    const depth =
-      0.88 +
-      0.2 *
-        Math.max(0, Math.min(1, (u.y - GROUND_MIN) / (GROUND_MAX - GROUND_MIN)))
-    c.scale((depth * pixelScale) / (w / 900), (depth * pixelScale) / (h / 420))
-    if (u.moving) {
-      for (let i = 0; i < 9; i++) {
-        const k = (t * (u.charging ? 1.8 : 0.95) + i * 0.618) % 1
-        c.fillStyle = 'rgba(201,176,133,' + 0.32 * (1 - k) + ')'
-        c.beginPath()
-        c.ellipse(
-          (u.ally ? -1 : 1) * (8 + k * 22),
-          Math.sin(i * 3) * 5 - k * 3,
-          2 + k * 6,
-          1 + k * 3,
-          0,
-          0,
-          7,
-        )
-        c.fill()
-      }
-    }
-    if (u.flash > 0.001)
-      c.translate((u.ally ? -1 : 1) * Math.sin(u.flash * 75) * 2, 0)
-    c.translate(-u.x, -u.y)
-    formation(c, u, t, depth * pixelScale * (camera?.zoom ?? 1))
-    c.restore()
-  }
+  const crowd = crowdFor(b)
+  drawCrowd(c, crowd.sample(frame), frame, w, h, camera?.zoom ?? 1)
   for (const e of frame.effects) {
     c.save()
     c.globalAlpha = Math.max(0, e.life / e.max)
     const p = 1 - e.life / e.max
+    if (e.kind === 'trail')
+      c.globalCompositeOperation = 'lighter'
     if (e.kind === 'report') {
-      report(c, e.x, e.y, e.label ?? '', p, e.burning)
+      const label = e.label ?? ''
+      if (!label.startsWith('−') || !camera || camera.intensity < 0.1)
+        report(c, e.x, e.y, label, p, e.burning)
     } else if (e.kind === 'arrow' && e.to) {
+      const age = e.max - e.life,
+        travel = Math.min(1, age / 0.45)
+      if (travel === 1) {
+        c.strokeStyle = '#d4c39b'
+        c.lineWidth = 0.8
+        for (let j = 0; j < 3; j++)
+          lineArrow(c, e.to.x + j * 3, e.to.y + j * 1.8)
+        c.restore()
+        continue
+      }
       const dx = e.to.x - e.x,
         dy = e.to.y - e.y
-      for (let i = 0; i < 6; i++) {
-        const x = e.x + dx * p + i * 4,
-          y = e.y + dy * p - Math.sin(p * Math.PI) * 24 + i * 2
+      for (let i = 0; i < 3; i++) {
+        const x = e.x + dx * travel + i * 4,
+          y = e.y + dy * travel - Math.sin(travel * Math.PI) * 24 + i * 2
         c.strokeStyle = '#fffae766'
         c.lineWidth = 2
         c.beginPath()
@@ -389,9 +245,9 @@ export function field(
     } else if (e.kind === 'clash' && e.to) {
       const x = (e.x + e.to.x) / 2,
         y = (e.y + e.to.y) / 2
-      sparks(c, x, y, p, 12)
+      sparks(c, x, y, p, 5)
       c.strokeStyle = '#fff4d7'
-      c.lineWidth = 2
+      c.lineWidth = 1.2
       c.beginPath()
       c.arc(x, y, 8 + 10 * p, -1.8 + p, 1 + p)
       c.stroke()
@@ -405,16 +261,18 @@ export function field(
         c.stroke()
       }
     } else if (e.kind === 'trail' && e.to) {
-      c.shadowColor = '#81ffd9'
-      c.shadowBlur = 13
       const ribbon = c.createLinearGradient(e.x, e.y, e.to.x, e.to.y)
       ribbon.addColorStop(0, '#74e5d330')
       ribbon.addColorStop(1, '#f2fff3')
-      c.strokeStyle = ribbon
-      c.lineWidth = 9
       c.beginPath()
       c.moveTo(e.x, e.y)
       c.lineTo(e.to.x, e.to.y)
+      c.lineCap = 'round'
+      c.strokeStyle = '#81ffd91c'
+      c.lineWidth = 11
+      c.stroke()
+      c.strokeStyle = ribbon
+      c.lineWidth = 3.4
       c.stroke()
     } else if (e.kind === 'wave') {
       c.strokeStyle = '#39251b'
@@ -432,7 +290,8 @@ export function field(
         }
         c.stroke()
       }
-      for (let i = 0; i < 4; i++) {
+      c.globalCompositeOperation = 'lighter'
+      for (let i = 0; i < 3; i++) {
         c.beginPath()
         c.arc(e.x, e.y, Math.max(1, 340 * p - i * 21), -0.96, 0.96)
         c.strokeStyle = i % 2 ? '#ffc66d' : '#e75a33'
@@ -440,25 +299,25 @@ export function field(
         c.stroke()
       }
     } else {
-      if (e.kind === 'impact') sparks(c, e.x, e.y, p, 22)
+      if (e.kind === 'impact') sparks(c, e.x, e.y, p, 8)
       else if (e.kind === 'panic') report(c, e.x, e.y, '溃败！', p)
       c.beginPath()
       c.ellipse(
         e.x,
         e.y,
-        6 + p * (e.kind === 'panic' ? 155 : 25),
-        4 + p * (e.kind === 'panic' ? 105 : 15),
+        6 + p * (e.kind === 'panic' ? 155 : 14),
+        4 + p * (e.kind === 'panic' ? 105 : 9),
         0,
         0,
         7,
       )
       c.strokeStyle = e.kind === 'panic' ? '#fb5335' : '#ffe4a8'
-      c.lineWidth = 4
+      c.lineWidth = e.kind === 'panic' ? 2.7 : 1.6
       c.stroke()
     }
     c.restore()
   }
-  if (!camera && b.opening) {
+  if (!playback && b.opening) {
     const v = frame.units[b.opening.target]
     c.strokeStyle = '#ffd880'
     c.fillStyle = '#ffe1a2'
@@ -473,7 +332,7 @@ export function field(
     c.textAlign = 'center'
     c.fillText('破绽 · ' + b.opening.label, v.x, v.y + 41)
   }
-  if (!camera && b.phase === 'chase') {
+  if (!playback && b.phase === 'chase') {
     const v = frame.units[b.quarry],
       a = frame.units[b.pursuer]
     c.fillStyle = 'rgba(7,9,8,.35)'
@@ -486,4 +345,25 @@ export function field(
     c.fill('evenodd')
   }
   c.restore()
+  if (camera && camera.intensity > 0.02) {
+    c.save()
+    c.globalAlpha = camera.intensity
+    c.fillStyle = edgeShade(c, w, h)
+    c.fillRect(0, 0, w, h)
+    c.translate(w / 2, h / 2)
+    c.scale(w / 900, h / 420)
+    c.strokeStyle = '#ffe6ad4a'
+    for (let width = 1; width <= 3; width++) {
+      c.lineWidth = width
+      c.beginPath()
+      for (let i = width - 1; i < 38; i += 3) {
+        const a = i * 2.399,
+          k = 1 - ((t * 1.5 + i * 0.31) % 1) * 0.12
+        c.moveTo(Math.cos(a) * 540, Math.sin(a) * 280)
+        c.lineTo(Math.cos(a) * 455 * k, Math.sin(a) * 231 * k)
+      }
+      c.stroke()
+    }
+    c.restore()
+  }
 }

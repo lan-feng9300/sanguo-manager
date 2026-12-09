@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Campaign } from './campaign'
 import { condition, stars, type City } from './model'
+import { DEFAULT_FORMATION, campGate } from './threeLaneBattle'
 function victory(g: Campaign) {
   const b = g.start('wan')!
   while (b.phase === 'line' || b.phase === 'chase') {
@@ -11,6 +12,115 @@ function victory(g: Campaign) {
   expect(b.phase).toBe('won')
   return g.settle()!
 }
+
+describe('宛城三路会战结算', () => {
+  it('按武将身份结算每次出阵的实际体能，留营和未施计者无评分、不成长', () => {
+    const g = new Campaign(207, true)
+    const unused = g.campOfficer('jiang-wei')!, advisor = g.campOfficer('liang')!
+    unused.stamina = 61
+    const benchRating = unused.rating, advisorRating = advisor.rating
+    const draft = { ...DEFAULT_FORMATION, reserves: ['ma-chao', 'jiang-wei', 'zhao-yun'] }
+    const b = g.startThreeLane(draft)!
+    const fei = b.unit('zhang-fei')!, cao = b.unit('cao-cao')!
+    for (const s of b.squads) s.nextAttack = s.nextSkill = Infinity
+    Object.assign(fei, { x: 0, z: 0 })
+    Object.assign(cao, { x: 1, z: 0 })
+    b.setOrder('mid', 'attack')
+    const advance = (seconds: number) => { for (let i = 0; i < seconds * 30; i++) b.step() }
+    advance(4)
+    fei.morale = 19
+    b.step()
+    expect(fei.dangerUntil).toBeDefined()
+    const firstReturn = fei.stamina
+    expect(b.withdraw(fei.id)).toBe(true)
+    expect(b.deployReserve(2, 'mid').ok).toBe(true)
+    advance(12)
+    expect(fei).toMatchObject({ state: 'reserve', stamina: 100 })
+    expect(b.reserveInSeat(2)).toBe(fei)
+    expect(b.deployReserve(2, 'mid', 'zhao-yun').ok).toBe(true)
+    advance(7)
+    const secondReturn = fei.stamina
+    expect(firstReturn).toBeLessThan(90)
+    expect(secondReturn).toBeLessThan(100)
+    expect(b.withdraw(fei.id)).toBe(true)
+    advance(8)
+    expect(fei.stamina).toBe(100)
+    expect(unused.stamina).toBe(61)
+    b.winner = 'shu'
+    const result = g.settleThreeLane()!
+    const feiStamina = Math.floor(firstReturn - (100 - secondReturn) + 1e-8)
+    expect(g.campOfficer('fei')!.stamina).toBe(feiStamina)
+    expect(result.honors?.find((h) => h.officer.id === 'fei')?.score).toBeTypeOf('number')
+    for (const [officer, rating] of [[unused, benchRating], [advisor, advisorRating]] as const) {
+      expect(result.honors?.find((h) => h.officer === officer)).toMatchObject({ score: null, damage: 0 })
+      expect(result.engaged).not.toContain(officer.id)
+      expect(result.mvp).not.toBe(officer)
+      expect(officer.rating).toBe(rating)
+    }
+    expect(unused.stamina).toBe(61)
+    expect(advisor.stamina).toBe(100)
+    expect(g.stamp()).toBe(true)
+    expect(unused.stamina).toBe(91)
+    expect(g.campOfficer('fei')!.stamina).toBe(feiStamina)
+    const loaded = Campaign.restore(JSON.parse(JSON.stringify(g.snapshot())))!
+    expect(loaded.campOfficer('zhang-fei')!.stamina).toBe(feiStamina)
+    expect(loaded.result!.honors!.find((h) => h.officer === loaded.campOfficer(unused.id))?.score).toBeNull()
+  })
+
+  it('每位武将只有一份评分，杀伤与余兵守恒，战俘及重伤写回战役', () => {
+    const campaign = new Campaign(207, true)
+    const city = campaign.cities.find((c) => c.id === 'wan')!
+    const origin = campaign.source(city)!
+    const originalGarrison = city.soldiers
+    const originalMuster = origin.soldiers
+    const battle = campaign.startThreeLane(DEFAULT_FORMATION)!
+    expect(campaign.startThreeLane(DEFAULT_FORMATION)).toBeUndefined()
+    expect(campaign.settleThreeLane()).toBeUndefined()
+    expect(originalMuster - origin.soldiers).toBe(battle.strength('shu'))
+    const commander = battle.unit('cao-cao')!
+    for (const squad of battle.squads) {
+      if (squad.side === 'wei' && squad !== commander) squad.state = 'resting'
+      squad.nextAttack = Infinity
+    }
+    const shield = battle.unit('dian-wei')!
+    shield.troops = 100
+    shield.stamina = 43
+    commander.x = 9
+    commander.z = 0
+    commander.morale = 1
+    expect(battle.cast('fire', { x: 8.5, z: 0 })).toBe(true)
+    let shieldFieldStamina = shield.stamina
+    for (let step = 0; step < 1800 && !battle.winner; step++) {
+      battle.step()
+      if (shield.state !== 'resting' && shield.state !== 'reserve') shieldFieldStamina = shield.stamina
+      if (battle.pursuit?.startTick === battle.tick) expect(battle.cast('fire', campGate('wei'))).toBe(true)
+    }
+    expect(battle.winner).toBe('shu')
+    expect(battle.pursuit?.captured).toEqual([commander.id])
+
+    const result = campaign.settleThreeLane()!
+    const honors = result.honors!
+    expect(honors).toHaveLength(9)
+    expect(new Set(honors.map((h) => h.officer.id)).size).toBe(9)
+    expect(honors.filter((h) => h.score === null)).toHaveLength(3)
+    expect(honors.every((h) => h.score === null || (h.score >= 0 && h.score <= 10))).toBe(true)
+    const credited = honors.reduce((sum, h) => sum + h.damage, 0)
+    const remaining = battle.squads.filter((s) => s.side === 'wei').reduce((sum, s) => sum + s.troops, 0)
+    expect(credited).toBeCloseTo(originalGarrison - remaining, 8)
+    expect(result.survivors).toBe(honors.reduce((sum, h) => sum + (h.survivors ?? 0), 0))
+    expect(campaign.settleThreeLane()).toBe(result)
+    expect(campaign.stamp()).toBe(false)
+    expect(campaign.dispose('recruit', [0, 2])).toBe(true)
+    expect(campaign.roster.some((officer) => officer.name === commander.name)).toBe(true)
+    expect(campaign.stamp()).toBe(true)
+    expect(city).toMatchObject({ owner: 'shu', soldiers: result.survivors })
+    const officer = campaign.roster.find((h) => h.id === shield.id)!
+    expect(officer.stamina).toBe(Math.floor(shieldFieldStamina))
+    expect(officer.injured).toBe(shield.casualty === 'injured' ? 3 : 0)
+    expect(campaign.stamp()).toBe(false)
+  })
+})
+
 describe('荆襄战役资源与养成', () => {
   it('八城开局、三旬压力与略劣兵力', () => {
     const g = new Campaign()

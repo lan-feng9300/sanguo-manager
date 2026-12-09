@@ -9,6 +9,7 @@ const paths: Record<string, string> = {
   sword:
     'M4 3l4 2 12 14-2 2L5 7z M3 19l11-12m2-3 5-2-2 5-3 1 M2 16l6 6m8-6 6-5',
   coin: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M9 9h6v6H9z',
+  grain: 'M8 3h8l-2 4 4 4 2 7-3 3H7l-3-3 2-7 4-4z M9 7h6m-4 5v5m2-5v5',
   city: 'M2 20h20M4 19V9l4 2 4-2 4 2 4-2v10M7 8l5-5 5 5zm3 12v-5h4v5',
   sound: 'M3 9h4l5-4v14l-5-4H3z M15 8q4 4 0 8m3-11q7 7 0 14',
   mute: 'M3 9h4l5-4v14l-5-4H3z M16 9l6 6m0-6-6 6',

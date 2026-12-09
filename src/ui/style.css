@@ -737,6 +737,22 @@ select {
 .log li {
   margin: 4px 0;
 }
+@media (min-width: 1000px) and (max-height: 770px) {
+  .campaign-app[data-campaign-page="map"] .mast { height: 58px; }
+  .campaign-app[data-campaign-page="map"] main { padding-bottom: 8px; }
+  .campaign-app[data-campaign-page="map"] .heading { padding: 12px 0 8px; }
+  .campaign-app[data-campaign-page="map"] .heading h1 { font-size: 34px; margin-top: 3px; }
+  .campaign-app[data-campaign-page="map"] .threat { min-height: 35px; margin-bottom: 12px; padding-block: 5px; }
+  .campaign-app[data-campaign-page="map"] .atlas-grid .panelhead { min-height: 36px; }
+  .campaign-app[data-campaign-page="map"] .map-wrap { min-height: 264px; }
+  .campaign-app[data-campaign-page="map"] .city-art { height: 106px; }
+  .campaign-app[data-campaign-page="map"] .intel-body { padding-block: 7px 10px; }
+  .campaign-app[data-campaign-page="map"] .roster-strip { margin-top: 11px; }
+  .campaign-app[data-campaign-page="map"] .sectionhead { margin-bottom: 6px; }
+  .campaign-app[data-campaign-page="map"] .hero-card { padding-block: 6px; }
+  .campaign-app[data-campaign-page="map"] .hero-card .emblem { width: 43px; height: 43px; }
+  .campaign-app[data-campaign-page="map"] .dispatch { margin-top: 10px; padding-block: 5px; }
+}
 .prep-intro {
   text-align: center;
   padding: 25px 16px 18px;

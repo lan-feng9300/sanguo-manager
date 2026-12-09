@@ -29,8 +29,8 @@ main.war-theater {
 }
 .war-theater:before {
   background:
-    linear-gradient(#100f0cd9, transparent 20%, transparent 70%, #20170cc9),
-    radial-gradient(ellipse at center, transparent 48%, #24190f50);
+    linear-gradient(#0e1718ad, transparent 18%, transparent 76%, #172116dc),
+    radial-gradient(ellipse at 50% 46%, transparent 59%, #11251c42);
 }
 .war-theater.breach:after {
   box-shadow:
@@ -268,7 +268,7 @@ main.war-theater {
   position: relative;
   isolation: isolate;
   width: clamp(104px, 11.4vw, 184px);
-  height: clamp(116px, 20vh, 191px);
+  height: clamp(106px, 16.5vh, 164px);
   padding: 0;
   text-align: left;
   color: #f3dfb1;
@@ -380,7 +380,20 @@ main.war-theater {
 .officer-card.ready {
   transform: translateY(-14px);
   border-color: #ffe5a4;
-  animation: card-glow 1.1s ease-in-out infinite alternate;
+  animation:
+    ready-nudge 0.34s ease-out,
+    card-glow 1.1s ease-in-out infinite alternate;
+}
+@keyframes ready-nudge {
+  25% {
+    translate: -1px 2px;
+  }
+  52% {
+    translate: 1px -3px;
+  }
+  80% {
+    translate: 0 1px;
+  }
 }
 .ready .card-image:before {
   background: linear-gradient(
@@ -424,20 +437,20 @@ main.war-theater {
   z-index: 4;
   inset: 0;
   background: #1a130d46;
-  animation: cut-shade 1.1s var(--ease) both;
+  animation: cut-shade 0.65s var(--ease) both;
 }
 .cut-wing {
   position: absolute;
   top: 16%;
-  right: 0;
+  left: 0;
   width: min(41vw, 560px);
   height: 57%;
   overflow: hidden;
-  clip-path: polygon(23% 0, 100% 0, 100% 94%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, 79% 100%, 0 94%);
   border-block: 3px solid #c6a06a;
   box-shadow: inset 0 0 50px #16120f;
   background: #27221c;
-  animation: wing-in 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: wing-in 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .cut-wing .officer-art {
   object-position: 50% 22%;
@@ -637,6 +650,23 @@ main.spoils {
   background: #8b3824ed;
   color: #ffe9ae;
   box-shadow: 0 2px 14px #201308aa;
+  animation: realm-impact 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes realm-impact {
+  from {
+    opacity: 0;
+    scale: 1.8;
+    translate: 0 -18%;
+  }
+  58% {
+    opacity: 1;
+    scale: 0.94;
+    translate: 0 1%;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
 }
 .spoils:has(.breakthrough):after {
   content: '';
@@ -835,14 +865,14 @@ main.spoils {
 }
 @keyframes wing-in {
   0% {
-    transform: translateX(120%);
+    transform: translateX(-120%);
   }
   20%,
   82% {
     transform: translateX(0);
   }
   100% {
-    transform: translateX(105%);
+    transform: translateX(-105%);
   }
 }
 @keyframes gold-cross {

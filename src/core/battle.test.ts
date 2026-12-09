@@ -95,7 +95,6 @@ describe('宛城首战', () => {
       c = first()
     b.rage[2] = 100
     b.cast(2)
-    c.freeze = 0.12
     const f = b.fires[0],
       radius = fireRadius(f)
     const v = b.units.find(
@@ -165,7 +164,7 @@ describe('平原接战与战报重演', () => {
     const frames = b.history
     expect(
       frames.every((f) =>
-        f.units.every((u) => u.y >= 420 * 0.3 && u.y <= 420 * 0.88),
+        f.units.every((u) => u.y >= 420 * 0.32 && u.y <= 420 * 0.86),
       ),
     ).toBe(true)
     expect(frames.every((f, i) => !i || f.time >= frames[i - 1].time)).toBe(

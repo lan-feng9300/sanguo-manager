@@ -8,8 +8,8 @@ import {
 } from './model'
 export const HZ = 20,
   STEP = 1 / HZ
-export const GROUND_MIN = 420 * 0.3,
-  GROUND_MAX = 420 * 0.88
+export const GROUND_MIN = 420 * 0.32,
+  GROUND_MAX = 420 * 0.86
 export type Order = '稳守' | '强攻' | '撤退'
 type Arm = '骑' | '盾' | '弓' | '枪'
 export interface Unit {
@@ -56,7 +56,24 @@ export interface Fire extends Point {
   strength: number
   source: number
 }
+export interface Impact {
+  id: number
+  kind: 'cast' | 'hit' | 'rout'
+  origin: Point
+  direction: { dx: number; dy: number }
+  radius: number
+  impulseForce: number
+  heroId: string
+  skillType: Skill | 'charge' | 'rout' | 'strike'
+  actor: number
+  target: number
+  castTick?: number
+  tick: number
+  timestamp: number
+}
 export interface Frame {
+  tick: number
+  impacts: Impact[]
   time: number
   units: Unit[]
   effects: Effect[]
@@ -87,6 +104,7 @@ interface Dash {
   cast: Cast
 }
 export interface Clip {
+  highlight?: Impact
   score: number
   frames: Frame[]
   actor: number
@@ -122,8 +140,52 @@ export class Battle {
   quarry = -1
   pursuer = -1
   caught = false
-  freeze = 0
-  cut?: { slot: number; expires: number }
+  private pending: Impact[] = []
+  private serial = 0
+  private peak?: Impact
+  private impact(
+    kind: Impact['kind'],
+    skillType: Impact['skillType'],
+    actor: Unit,
+    target: Unit,
+    origin: Point,
+    dx: number,
+    dy: number,
+    radius: number,
+    impulseForce: number,
+    cast?: Cast,
+  ) {
+    const len = Math.hypot(dx, dy)
+    const event: Impact = {
+      id: ++this.serial,
+      kind,
+      skillType,
+      origin: point(origin),
+      direction: {
+        dx: len ? dx / len : actor.ally ? 1 : -1,
+        dy: len ? dy / len : 0,
+      },
+      radius,
+      impulseForce,
+      heroId: actor.hero?.id ?? actor.name,
+      actor: actor.id,
+      target: target.id,
+      tick: this.tick,
+      timestamp: this.sim,
+      castTick: cast?.tick,
+    }
+    this.pending.push(event)
+    if (
+      kind === 'hit' &&
+      cast &&
+      cast.skill !== 'strike' &&
+      (!this.peak ||
+        impulseForce > this.peak.impulseForce ||
+        (impulseForce === this.peak.impulseForce &&
+          cast.tick > (this.peak.castTick ?? -1)))
+    )
+      this.peak = event
+  }
   dash?: Dash
   constructor(
     seed: number,
@@ -185,6 +247,8 @@ export class Battle {
     for (const unit of this.units)
       unit.y = clamp(unit.y, GROUND_MIN, GROUND_MAX)
     this.history.push({
+      tick: this.tick,
+      impacts: this.pending.splice(0),
       time: this.sim,
       units: this.units.map((u) => ({ ...u })),
       effects: this.effects.map((e) => ({ ...e })),
@@ -236,6 +300,7 @@ export class Battle {
     if (attacker) this.charge(attacker, 18)
     u.routed = true
     u.charging = false
+    this.impact('rout', 'rout', attacker ?? u, u, u, u.ally ? -1 : 1, 0, 48, 65)
     this.fx('panic', u, 1.25)
     for (const v of this.units)
       if (v.ally === u.ally && !v.routed && distance(u, v) < 150)
@@ -312,7 +377,7 @@ export class Battle {
       !u?.hero ||
       u.routed ||
       this.rage[slot] < 100 ||
-      this.freeze > 0
+      this.casts.at(-1)?.tick === this.tick
     )
       return false
     const skill = (stars(u.hero.rating) >= 6 && u.hero.skill) || 'strike'
@@ -345,8 +410,18 @@ export class Battle {
     }
     this.casts.push(cast)
     this.rage[slot] = 0
-    this.freeze = 0.12
-    this.cut = { slot, expires: this.tick + 22 }
+    this.impact(
+      'cast',
+      skill,
+      u,
+      target,
+      u,
+      target.x - u.x,
+      target.y - u.y,
+      0,
+      0,
+      cast,
+    )
     if (enhanced) {
       this.fx('report', target, 0.95).label = '破阵！'
       this.opening = undefined
@@ -364,7 +439,7 @@ export class Battle {
         cast,
       }
     } else if (skill === 'roar') {
-      this.fx('wave', u, 1)
+      this.fx('wave', u, 1).actor = u.id
       for (const v of foes) {
         const dx = v.x - u.x,
           dy = v.y - u.y
@@ -373,6 +448,7 @@ export class Battle {
           Math.abs(Math.atan2(dy, dx)) > (55 * Math.PI) / 180
         )
           continue
+        this.impact('hit', 'roar', u, v, u, 1, 0, 340, 230 * strength, cast)
         v.pushX = 230 * strength
         v.pushY = dy * 0.9
         v.confusion = 2.5
@@ -420,6 +496,7 @@ export class Battle {
       if (Math.hypot(before.x + q * dx - v.x, before.y + q * dy - v.y) > 61)
         continue
       d.hit.add(v.id)
+      this.impact('hit', 'lance', u, v, v, dx, dy, 64, 205 * d.strength, d.cast)
       v.pushX = 82
       v.pushY = (v.y >= u.y ? 1 : -1) * 90
       this.fx('impact', v, 0.45)
@@ -446,6 +523,19 @@ export class Battle {
             len = Math.hypot(dx, dy) || 1
           const bit = 1 << v.id
           if (!(f.touched & bit)) {
+            if (f.touched === 0)
+              this.impact(
+                'hit',
+                'fire',
+                this.units[cast.actor],
+                v,
+                f,
+                dx,
+                dy,
+                fireRadius(f),
+                194 * f.strength,
+                cast,
+              )
             f.touched |= bit
             v.pushX += (len < 4 ? 0 : dx / len) * 65
             v.pushY += (len < 4 ? (v.id % 2 ? 1 : -1) : dy / len) * 70
@@ -505,6 +595,17 @@ export class Battle {
       u.charging =
         u.arm === '骑' && gap > (u.charging ? range : 110) && gap < 270
       if (arrived) {
+        this.impact(
+          'hit',
+          'charge',
+          u,
+          v,
+          v,
+          v.x - u.x,
+          v.y - u.y,
+          38,
+          95 * u.power,
+        )
         this.damage(v, 10 * u.power, 3, u)
         this.charge(u, 18)
         v.pushX = u.ally ? 24 : -24
@@ -514,13 +615,13 @@ export class Battle {
         !u.ally && this.fires.some((f) => distance(f, u) < fireRadius(f))
       if (gap > range) {
         u.moving = true
-        if (u.charging) this.charge(u, dt * 15)
         const speed =
           (u.arm === '骑' ? 26 : 21) *
           (u.charging ? 1.15 : 1) *
           u.power *
           (inFire ? 0.55 : 1) *
           (u.ally && this.order === '强攻' ? 1.2 : 1)
+        if (u.charging) this.charge(u, speed * dt * 0.5)
         u.x += ((v.x - u.x) / gap) * speed * dt
         u.y += ((v.y - u.y) / gap) * speed * dt
       } else {
@@ -543,9 +644,9 @@ export class Battle {
           this.fx(
             u.arm === '弓' ? 'arrow' : 'clash',
             u,
-            u.arm === '弓' ? 0.45 : 0.22,
+            u.arm === '弓' ? 1.4 : 0.22,
             point(v),
-          )
+          ).actor = u.id
         }
       }
     }
@@ -556,17 +657,13 @@ export class Battle {
         for (let j = i + 1; j < this.units.length; j++) {
           const a = this.units[i],
             b = this.units[j]
-          if (
-            a.routed ||
-            b.routed ||
-            this.dash?.actor === i ||
-            this.dash?.actor === j
-          )
-            continue
+          if (this.dash?.actor === i || this.dash?.actor === j) continue
           const dx = b.x - a.x,
             dy = b.y - a.y,
             d = Math.hypot(dx, dy)
-          const spacing = (a.hero ? 24 : 19) + (b.hero ? 24 : 19)
+          const spacing =
+            (a.routed ? 16 : a.hero ? 24 : 19) +
+            (b.routed ? 16 : b.hero ? 24 : 19)
           if (d >= spacing) continue
           const step = (spacing - d) * 0.5,
             nx = dx / (d || 1),
@@ -587,7 +684,15 @@ export class Battle {
       this.advanceFire(STEP)
       this.sim += STEP
       this.units.forEach((u) => {
-        u.moving = u.id === this.quarry || u.id === this.pursuer
+        u.moving = u.routed || u.id === this.quarry || u.id === this.pursuer
+        if (u.routed && u.id !== this.quarry && u.id !== this.pursuer) {
+          u.x = clamp(u.x + (u.ally ? -1 : 1) * STEP * 23, 8, 894)
+          u.y = clamp(
+            u.y + Math.sin(u.id * 3.7) * STEP * 6,
+            GROUND_MIN,
+            GROUND_MAX,
+          )
+        }
       })
       this.chase++
       this.effects = this.effects.filter((e) => (e.life -= STEP) > 0)
@@ -614,18 +719,9 @@ export class Battle {
       return
     }
     let dt = STEP
-    if (this.freeze > 0) {
-      const held = Math.min(this.freeze, dt)
-      dt -= held
-      this.freeze -= held
-    }
     if (this.opening) {
       dt *= 0.35
       if (--this.opening.ticks === 0) this.opening = undefined
-    }
-    if (dt === 0) {
-      this.record()
-      return
     }
     this.sim += dt
     this.effects = this.effects.filter((e) => (e.life -= dt) > 0)
@@ -658,14 +754,16 @@ export class Battle {
     this.record()
   }
   clip(): Clip {
-    const best = this.casts
-      .filter((c) => c.score > 0)
-      .reduce<
-        Cast | undefined
-      >((a, c) => (!a || a.score < c.score ? c : a), undefined)
+    const best =
+      (this.peak && this.casts.find((c) => c.tick === this.peak!.castTick)) ??
+      this.casts
+        .filter((c) => c.score > 0)
+        .reduce<
+          Cast | undefined
+        >((a, c) => (!a || a.score < c.score ? c : a), undefined)
     const actor = best?.actor ?? 0,
-      target = best?.target ?? 6,
-      t = best?.tick ?? Math.max(0, this.history.length - 51)
+      target = this.peak?.target ?? best?.target ?? 6,
+      t = this.peak?.tick ?? best?.tick ?? Math.max(0, this.history.length - 51)
     const frames = Array.from(
       { length: 80 },
       (_, i) => this.history[clamp(t - 30 + i, 0, this.history.length - 1)],
@@ -680,6 +778,7 @@ export class Battle {
       : '整军收阵，保存兵力再战'
     return {
       frames,
+      highlight: this.peak,
       actor,
       target,
       mvp: actor,

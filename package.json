@@ -7,15 +7,22 @@
     "dev": "vite",
     "build": "tsc --noEmit && tsc -p tsconfig.core.json && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "playtest:battle3d": "node scripts/playtest-battle3d.mjs",
+    "playtest:milestone2": "node scripts/playtest-milestone2.mjs",
+    "playtest:epic-scale": "node scripts/playtest-epic-scale.mjs",
+    "playtest:campaign-returns": "node scripts/playtest-campaign-returns.mjs"
   },
   "dependencies": {
+    "@types/three": "0.180.0",
     "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "react-dom": "19.2.7",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@types/react": "19.2.15",
     "@types/react-dom": "19.2.3",
+    "playwright": "1.58.2",
     "typescript": "5.9.3",
     "vite": "7.3.3",
     "vitest": "4.1.2"

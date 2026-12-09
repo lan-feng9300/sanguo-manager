@@ -116,8 +116,8 @@ export function Barracks({
             <div>
               <small>
                 第{'一二三'[i]}阵 ·{' '}
-                {h.injured
-                  ? '轻伤'
+                {h.captured ? '被俘' : h.injured
+                  ? (h.injured === 3 ? '重伤' : '养伤')
                   : h.stamina < 40
                     ? '透支'
                     : h.stamina < 70
@@ -165,6 +165,7 @@ export function Barracks({
               className="sub"
               disabled={
                 h.trained === g.turn ||
+                !!h.captured ||
                 !!h.injured ||
                 g.trained.length >= 2 ||
                 g.silver < 80 ||
@@ -187,14 +188,14 @@ export function Barracks({
             </button>
             <button
               className="sub"
-              disabled={!!h.injured || h.trained === g.turn}
+              disabled={!!h.injured || !!h.captured || h.trained === g.turn}
               onClick={() => {
                 g.swap(slot, h.id)
                 setNotice(h.name + '已领第' + '一二三'[slot] + '阵')
                 refresh()
               }}
             >
-              {h.injured
+              {h.captured ? '被俘' : h.injured
                 ? '养伤 ' + h.injured + ' 旬'
                 : '换入第' + '一二三'[slot] + '阵'}
             </button>

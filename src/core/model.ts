@@ -1,3 +1,5 @@
+import type { Arm, Role } from './threeLaneBattle'
+
 export type Skill = 'lance' | 'roar' | 'fire'
 export type Faction = 'shu' | 'wei' | 'wu' | 'local'
 export type Attribute = '武勇' | '统御' | '谋略' | '治政'
@@ -34,7 +36,9 @@ export interface Hero {
   specialty: Attribute
   stamina: number
   injured: number
+  captured?: true
   trained: number
+  army?: { role: 'strategist' } | { role: Role; arm: Arm; troops: number; identity?: string; raider?: true }
 }
 export const stars = (r: number) =>
   r >= 92

@@ -1,4 +1,6 @@
 import { Battle } from './battle'
+import { battleOfficerId, campaignOfficerId, initialCamp, type CampFormation } from './campFormation'
+import { DEFAULT_FORMATION, LANES, ROSTER, ThreeLaneBattle, type Formation, type Officer } from './threeLaneBattle'
 import {
   cities,
   factions,
@@ -18,6 +20,28 @@ export const offers = [
   { name: '主将之位', cost: 0, value: 30 },
 ]
 export type Disposition = 'recruit' | 'ransom' | 'release'
+export type BattleHonor = { officer: Hero; score: number | null; damage: number; survivors: number | null }
+const army = ROSTER.filter((s) => s.side === 'shu')
+const defenders = ROSTER.filter((s) => s.side === 'wei')
+const expeditionTroops = army.reduce((sum, s) => sum + s.maxTroops, 0)
+const garrisonTroops = defenders.reduce((sum, s) => sum + s.maxTroops, 0)
+const initialRating: Record<number, number> = { 4: 59, 5: 71, 6: 88, 7: 94 }
+export { campaignOfficerId } from './campFormation'
+
+function distribute(total: number, weights: number[]) {
+  const sum = weights.reduce((count, weight) => count + weight, 0)
+  const exact = weights.map((weight) => total * weight / sum)
+  const allotted = exact.map(Math.floor)
+  const remaining = total - allotted.reduce((count, value) => count + value, 0)
+  const ranked = exact.map((value, index) => ({ index, remainder: value - allotted[index] })).sort((a, b) => b.remainder - a.remainder)
+  for (const { index } of ranked.slice(0, remaining)) allotted[index]++
+  return allotted
+}
+
+const fieldOfficer = (h: Hero) => h.army && h.army.role !== 'strategist' ? h.army : undefined
+export function fitForCamp(h: Hero, turn: number) {
+  return !!h.army && !h.injured && !h.captured && h.trained !== turn && (h.army.role === 'strategist' || h.army.troops > 0)
+}
 export interface Result {
   won: boolean
   city: string
@@ -30,6 +54,10 @@ export interface Result {
   stamped: boolean
   source: string
   survivors: number
+  honors?: BattleHonor[]
+  engaged?: string[]
+  remainingCaptives?: Hero[]
+  captiveDispositions?: Record<string, Disposition>
 }
 export interface March {
   southbound?: boolean
@@ -39,11 +67,24 @@ export interface March {
   troops: number
   arrival: number
 }
+const savedFields = ['cities', 'turn', 'silver', 'grain', 'morale', 'reserve', 'roster', 'lineup', 'board', 'opened', 'dry',
+  'issue', 'log', 'marches', 'siege', 'displaced', 'favor', 'trained', 'formation', 'result', 'dispersed'] as const
+type CampaignSave = {
+  version: 1
+  seed: number
+  state: Pick<Campaign, (typeof savedFields)[number]>
+  targetId?: string
+  originId?: string
+}
+
 export class Campaign {
   rng: Random
   cities = cities()
   turn = 1
   silver = 1800
+  grain = 3900
+  morale = 92
+  formation: CampFormation = initialCamp()
   reserve: Record<Faction, number> = {
     shu: 0,
     wei: 1600,
@@ -68,19 +109,78 @@ export class Campaign {
   favor: Record<string, number> = {}
   trained: string[] = []
   battle?: Battle
+  threeLaneBattle?: ThreeLaneBattle
   target?: City
   origin?: City
   result?: Result
   usedNames = new Set<string>()
-  constructor(seed = 207) {
+  constructor(seed = 207, readonly threeLaneExpedition = false, readonly rehearsal = false) {
     this.rng = new Random(seed)
+    if (threeLaneExpedition) {
+      for (const officer of army) {
+        const id = campaignOfficerId(officer.id)
+        const existing = this.roster.find((h) => h.id === id)
+        const grade = rehearsal && id === 'dian-wei' ? 5 : officer.stars
+        const commander = hero(id, officer.name, existing?.age ?? 28, initialRating[grade], existing?.cap ?? 98, existing?.skill)
+        commander.army = { role: officer.role, arm: officer.arm, troops: officer.maxTroops, raider: officer.raider }
+        if (existing) Object.assign(existing, commander)
+        else this.roster.push(commander)
+      }
+      const advisor = this.roster.find((h) => h.id === 'liang')!
+      advisor.army = { role: 'strategist' }
+      const reserveCaptain = this.roster.find((h) => h.id === 'zhou')!
+      reserveCaptain.army = { role: 'fighter', arm: 'infantry', troops: 840 }
+      const chen = rehearsal ? hero('chen-dao', '陈到', 17, initialRating[4], 96, undefined, '统御') :
+        hero('chen-dao', '陈到', 26, 76, 89, undefined, '统御')
+      chen.army = { role: 'tank', arm: 'shield', troops: 920 }
+      const xu = hero('xu-shu', '徐庶', 29, 83, 96, undefined, '谋略')
+      xu.army = { role: 'strategist' }
+      this.roster.push(chen, xu)
+      if (rehearsal) this.formation = initialCamp(true)
+      const objective = this.cities.find((c) => c.id === 'wan')!
+      Object.assign(objective, { owner: 'wei', soldiers: garrisonTroops, commander: '曹操' })
+      this.source(objective)!.soldiers += expeditionTroops
+    }
     this.roster.forEach((h) => this.usedNames.add(h.name))
   }
+
+  snapshot(): CampaignSave {
+    return {
+      version: 1,
+      seed: this.rng.state,
+      state: Object.fromEntries(savedFields.map((key) => [key, this[key]])) as CampaignSave['state'],
+      targetId: this.target?.id,
+      originId: this.origin?.id,
+    }
+  }
+
+  static restore(value: unknown) {
+    const save = value as Partial<CampaignSave> | null
+    if (save?.version !== 1 || !Number.isFinite(save.seed) || !save.state ||
+        !Array.isArray(save.state.cities) || save.state.cities.length !== cities().length || !Array.isArray(save.state.roster) ||
+        !Array.isArray(save.state.formation?.starters) || !Array.isArray(save.state.formation?.reserves)) return
+    const campaign = new Campaign(save.seed, true)
+    for (const key of savedFields) {
+      if (key in save.state) Object.assign(campaign, { [key]: save.state[key] })
+    }
+    campaign.target = campaign.cities.find((city) => city.id === save.targetId)
+    campaign.origin = campaign.cities.find((city) => city.id === save.originId)
+    const match = (officer: Hero) => campaign.roster.find((h) => h.id === officer.id) ?? officer
+    campaign.board = campaign.board.map((sign) => sign && match(sign))
+    campaign.usedNames = new Set(campaign.roster.map((officer) => officer.name))
+    if (campaign.result) {
+      campaign.result.mvp = match(campaign.result.mvp)
+      for (const honor of campaign.result.honors ?? []) honor.officer = match(honor.officer)
+    }
+    return campaign
+  }
+
+  get inBattle() { return !!(this.battle || this.threeLaneBattle) }
   get south() {
     return Math.max(0, 4 - this.turn)
   }
   private northernBase() {
-    return this.cities.find((c) => c.owner === 'wei' && c.commander === '曹操')
+    return this.cities.find((c) => c.owner === 'wei' && (this.threeLaneExpedition ? c.id === 'xu' : c.commander === '曹操'))
   }
   get southStrength() {
     if (this.south === 0) return this.siege
@@ -125,6 +225,8 @@ export class Campaign {
       const list = must ? pool.filter((p) => stars(p.cap) >= 6) : pool
       h = list[this.rng.int(list.length)] ?? this.cadet(must)
     } else h = this.cadet(must)
+    if (this.threeLaneExpedition) h.army = h.specialty === '谋略' ? { role: 'strategist' } :
+      { role: 'fighter', arm: 'infantry', troops: 660 + Math.floor(h.rating * 2) }
     this.dry = stars(h.cap) >= 6 ? 0 : this.dry + 1
     this.usedNames.add(h.name)
     this.board[i] = h
@@ -167,11 +269,11 @@ export class Campaign {
   swap(slot: number, id: string) {
     const h = this.roster.find((v) => v.id === id)
     if (
-      this.battle ||
+      this.inBattle ||
       slot < 0 ||
       slot > 2 ||
       !h ||
-      h.injured ||
+      h.injured || h.captured ||
       h.trained === this.turn ||
       this.lineup.includes(id)
     )
@@ -182,9 +284,9 @@ export class Campaign {
   train(id: string, attr: Attribute) {
     const h = this.roster.find((v) => v.id === id)
     if (
-      this.battle ||
+      this.inBattle ||
       !h ||
-      h.injured ||
+      h.injured || h.captured ||
       h.attrs[attr] >= h.cap ||
       this.lineup.includes(id) ||
       this.trained.includes(id) ||
@@ -203,9 +305,9 @@ export class Campaign {
     if (
       !c ||
       c.owner === 'shu' ||
-      this.battle ||
+      this.inBattle ||
       this.south === 0 ||
-      this.active.some((h) => h.injured || h.trained === this.turn)
+      this.active.some((h) => h.injured || h.captured || h.trained === this.turn)
     )
       return
     const source = this.source(c)
@@ -224,6 +326,151 @@ export class Campaign {
       c.name,
     )
     return this.battle
+  }
+
+  campOfficer(id: string) {
+    return this.roster.find((h) => h.id === campaignOfficerId(id))
+  }
+
+  canExpedition(city: City) {
+    const origin = this.source(city)
+    return city.owner !== 'shu' && !this.inBattle && (!this.result || this.result.stamped) && !!origin && this.field(origin) >= 60
+  }
+
+  defenderPlan(city: City): Officer[] {
+    const amounts = distribute(city.soldiers, defenders.map((officer) => officer.maxTroops))
+    const wan = city.id === 'wan' && city.commander === '曹操'
+    const titles = ['盾将', '主将', '弓将', '轻骑将', '步军将', '枪阵将', '奇兵将']
+    return defenders.flatMap((officer, index) => {
+      const maxTroops = amounts[index]
+      if (maxTroops === 0) return []
+      if (this.rehearsal && wan && officer.id === 'xu-chu') {
+        return [{ ...officer, id: 'wei-engineer', name: '工兵屯长', stars: 4, potentialStars: 4, age: 32, maxTroops }]
+      }
+      if (this.rehearsal && wan && officer.id === 'xiahou-yuan') return [{ ...officer, stars: 5, maxTroops }]
+      const name = index === 1 && !this.usedNames.has(city.commander) ? city.commander : city.name + titles[index]
+      return [wan && !this.usedNames.has(officer.name) ? { ...officer, maxTroops } :
+        { ...officer, id: city.id + '-' + officer.id, name, maxTroops, stars: index === 1 ? 7 : officer.stars }]
+    })
+  }
+
+  campEstimate(draft: CampFormation) {
+    const field = draft.starters.flatMap((id) => id ? this.campOfficer(id) ?? [] : []).filter((officer) => fitForCamp(officer, this.turn))
+    const power = field.reduce((sum, h) => sum + (fieldOfficer(h)?.troops ?? 0) * (0.6 + h.stamina * 0.004) * (0.65 + h.rating * 0.004), 0)
+    const advisor = draft.advisor ? this.campOfficer(draft.advisor) : undefined
+    const bonus = field.length === 5 && advisor && fitForCamp(advisor, this.turn) ? 8 : 0
+    return { power: Math.round(power), bonus }
+  }
+
+  startThreeLane(formation: Formation, targetId = 'wan') {
+    const target = this.cities.find((c) => c.id === targetId)
+    if (!target || !this.threeLaneExpedition || !this.canExpedition(target)) return
+    const origin = this.source(target)!
+    const officers = [...formation.starters, ...formation.reserves]
+    if (formation.starters.length !== DEFAULT_FORMATION.starters.length ||
+        formation.reserves.length !== DEFAULT_FORMATION.reserves.length ||
+        new Set(officers.map(campaignOfficerId)).size !== army.length ||
+        formation.lanes && (formation.lanes.length !== 5 || formation.lanes.some((lane) => !LANES.includes(lane)))) return
+
+    const advisor = this.campOfficer(formation.advisor ?? 'liang')
+    const deployed = officers.map((id) => this.campOfficer(id))
+    if (!advisor || advisor.army?.role !== 'strategist' || !fitForCamp(advisor, this.turn) ||
+      deployed.some((h) => !h || !fitForCamp(h, this.turn) || !fieldOfficer(h))) return
+    const order = new Map(officers.map((id, index) => [id, deployed[index]!]))
+    // Keep the sealed rehearsal's roster order so its seed and skill timings remain reproducible.
+    const rosterOrder = new Map(army.map((officer, index) => [officer.id, index]))
+    const ordered = Array.from(order.entries()).sort(([a], [b]) => (rosterOrder.get(a) ?? army.length) - (rosterOrder.get(b) ?? army.length))
+    const troops = ordered.map(([, commander]) => fieldOfficer(commander)!.troops)
+    const committed = Math.min(troops.reduce((sum, count) => sum + count, 0), this.field(origin))
+    const allotment = distribute(committed, troops)
+    const supply = Math.ceil(committed / 20)
+    if (this.grain < supply || allotment.some((count) => count < 1)) return
+    const friendly: Officer[] = ordered.map(([id, commander], index) => {
+      const profile = fieldOfficer(commander)!
+      const original = army.find((s) => s.id === id)
+      return { id, name: commander.name, side: 'shu', arm: profile.arm, role: profile.role, raider: profile.raider,
+        identity: profile.identity, maxTroops: allotment[index], stars: stars(commander.rating), age: commander.age, potentialStars: stars(commander.cap),
+        lane: original?.lane ?? 'mid', offset: original?.offset ?? 0, x: original?.x ?? -5.2 }
+    })
+    const stamina = Object.fromEntries(ordered.map(([id, commander]) => [id, commander.stamina]))
+    this.threeLaneBattle = new ThreeLaneBattle(316, formation, stamina, {
+      officers: [...friendly, ...this.defenderPlan(target)], city: target.name,
+      enemyName: ({ wei: '魏', wu: '吴', local: '守' } as const)[target.owner as Exclude<Faction, 'shu'>],
+      morale: Math.min(100, this.morale + 8),
+      advisor: { id: battleOfficerId(advisor.id), name: advisor.name, strategy: Math.round(55 + advisor.attrs.谋略 * 0.28) },
+    })
+    this.origin = origin
+    this.target = target
+    this.result = undefined
+    origin.soldiers -= committed
+    this.grain -= supply
+    return this.threeLaneBattle
+  }
+
+  cancelUnstartedBattle() {
+    const battle = this.threeLaneBattle
+    if (!battle || battle.tick > 0 || !this.origin) return false
+    this.origin.soldiers += battle.initialStrength.shu
+    this.grain += Math.ceil(battle.initialStrength.shu / 20)
+    this.threeLaneBattle = undefined
+    return true
+  }
+
+  settleThreeLane() {
+    const battle = this.threeLaneBattle, city = this.target, origin = this.origin
+    if (!battle?.winner || !city || !origin || this.result) return this.result
+    const won = battle.winner === 'shu'
+    const score = (damage: number, adjustment: number) => Math.round(10 * Math.max(0, Math.min(10,
+      5.4 + (won ? 0.8 : 0) + Math.min(2.8, damage / 430) + adjustment,
+    ))) / 10
+    const engaged: string[] = []
+    const honors = battle.squads.filter((s) => s.side === 'shu').map((s): BattleHonor => {
+      const officer = this.campOfficer(s.id)!
+      if (!s.deployed) return { officer, score: null, damage: 0, survivors: s.maxTroops }
+      engaged.push(officer.id)
+      // A tactical breather readies a squad for another sortie. Only a campaign turn restores those reserves of stamina.
+      const fieldStamina = Math.min(officer.stamina, s.stamina - s.campStaminaGained)
+      officer.stamina = Math.max(0, Math.floor(fieldStamina + 1e-8))
+      if (s.casualty === 'injured') officer.injured = 3
+      if (s.casualty === 'captured') officer.captured = true
+      const survivors = s.state === 'captured' ? 0 : Math.floor(s.troops)
+      const profile = fieldOfficer(officer)!
+      profile.troops = Math.max(0, profile.troops - (s.maxTroops - survivors))
+      return {
+        officer, damage: s.damageDealt, survivors,
+        score: score(s.damageDealt, 0.42 * (survivors / s.maxTroops) + 0.34 * s.flankHits - (s.casualty ? 1.3 : 0)),
+      }
+    })
+    const strategist = this.campOfficer(battle.advisor.id)!
+    if (battle.strategyCasts > 0) {
+      engaged.push(strategist.id)
+      strategist.stamina = Math.max(0, strategist.stamina - battle.strategyCasts * 6)
+    }
+    const advisorScore = battle.strategyCasts ? score(battle.strategyDamage, battle.strategyCasts * 0.2) : null
+    honors.push({ officer: strategist, score: advisorScore, damage: battle.strategyDamage, survivors: null })
+    const scored = honors.filter((honor): honor is BattleHonor & { score: number } => honor.score !== null)
+    const mvp = scored.reduce((best, item) => item.score > best.score ? item : best).officer
+    const before = mvp.rating
+    for (const { officer, score } of honors) {
+      if (score !== null) grow(officer, officer.specialty, officer === mvp && won ? 1.6 : 0.5)
+    }
+    const survivors = honors.reduce((sum, item) => sum + (item.survivors ?? 0), 0)
+    city.soldiers = battle.squads.filter((s) => s.side === 'wei' && s.state !== 'captured').reduce((sum, s) => sum + Math.floor(s.troops), 0)
+    if (!won) origin.soldiers += survivors
+    this.morale = Math.max(55, Math.min(100, this.morale + (won ? 4 : -10)))
+    const captives = (won ? battle.pursuit?.captured ?? [] : []).map((id) => {
+      const prisoner = battle.unit(id)!
+      const officer = hero('capt-' + id, prisoner.name, prisoner.age ?? 29, initialRating[prisoner.stars] ?? 75,
+        prisoner.potentialStars ? initialRating[prisoner.potentialStars] : 97)
+      officer.army = { arm: prisoner.arm, role: prisoner.role, raider: prisoner.raider, identity: prisoner.identity ?? prisoner.id, troops: Math.floor(prisoner.troops) }
+      return officer
+    })
+    this.result = {
+      won, city: city.name, mvp, before, after: mvp.rating, captive: captives[0],
+      dealt: captives.length === 0, stamped: false, source: origin.id, survivors,
+      honors, engaged, remainingCaptives: captives.slice(1), captiveDispositions: {},
+    }
+    return this.result
   }
   settle() {
     const b = this.battle,
@@ -269,7 +516,7 @@ export class Campaign {
       will: Math.min(
         100,
         42 +
-          (this.favor[this.target?.commander ?? ''] ?? 0) +
+          (this.favor[this.result?.captive?.name ?? this.target?.commander ?? ''] ?? 0) +
           bits.reduce((s, b) => s + b.value, 0),
       ),
     }
@@ -281,11 +528,14 @@ export class Campaign {
     const { cost, will } = this.terms(chips),
       owner = this.target.owner
     if (action === 'recruit') {
-      if (will < 80 || cost > this.silver) return false
+      if (will < 80 || cost > this.silver || this.roster.some((officer) => officer.id === h.id)) return false
       this.silver -= cost
       this.reserve[owner] += cost
       this.roster.push(h)
       this.usedNames.add(h.name)
+      if (this.threeLaneExpedition) {
+        this.log.unshift(h.name + '受印归附，归入大军名册。')
+      }
     }
     if (action === 'ransom') {
       const cash = Math.min(450, this.reserve[owner])
@@ -295,7 +545,10 @@ export class Campaign {
     if (action === 'release')
       this.favor[h.name] = (this.favor[h.name] ?? 0) + 15
     r.disposition = action
-    r.dealt = true
+    if (r.captiveDispositions) r.captiveDispositions[h.name] = action
+    const next = r.remainingCaptives?.shift()
+    if (next) r.captive = next
+    r.dealt = !next
     return true
   }
   stamp() {
@@ -306,7 +559,7 @@ export class Campaign {
       const refuge = this.cities.find((s) => s !== c && s.owner === c.owner)
       if (refuge) refuge.soldiers += c.soldiers
       else this.dispersed += c.soldiers
-      if (r.disposition !== 'recruit') {
+      if ((r.captiveDispositions ? r.captiveDispositions[c.commander] : r.disposition) !== 'recruit') {
         if (refuge) {
           this.displaced.push({ name: refuge.commander, owner: refuge.owner })
           refuge.commander = c.commander
@@ -319,20 +572,22 @@ export class Campaign {
     }
     r.stamped = true
     this.battle = undefined
-    this.advanceTurn(this.lineup)
+    this.threeLaneBattle = undefined
+    this.advanceTurn(r.engaged ?? this.lineup)
     return true
   }
   dispersed = 0
   advanceTurn(fought: string[] = []) {
-    if (this.battle || this.south === 0) return false
+    if (this.inBattle || this.result && !this.result.stamped || (!this.threeLaneExpedition && this.south === 0)) return false
     this.turn++
     this.roster.forEach((h) => {
-      if (!fought.includes(h.id)) {
+      if (!h.captured && !fought.includes(h.id)) {
         h.stamina = Math.min(100, h.stamina + 30)
         h.injured = Math.max(0, h.injured - 1)
       }
     })
     this.trained = []
+    if (this.threeLaneExpedition) this.grain += 180
     if ((this.turn - 1) % 3 === 0) this.renew(false)
     for (const m of this.marches.filter((m) => m.arrival <= this.turn)) {
       if (m.southbound) {

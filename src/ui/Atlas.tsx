@@ -43,6 +43,9 @@ export function MapPanel({
               aria-pressed={v.id === city.id}
               title={v.name + ' · ' + factions[v.owner]}
               className="city-hit"
+              data-city={v.id}
+              data-owner={v.owner}
+              data-soldiers={v.soldiers}
               style={{
                 left: city.x + (v.x - city.x) * zoom + '%',
                 top: city.y + (v.y - city.y) * zoom + '%',
@@ -106,13 +109,8 @@ export function Intel({
 }) {
   const own = c.owner === 'shu',
     source = g.source(c),
-    h = g.active[0],
-    available =
-      !own &&
-      !!source &&
-      g.field(source) >= 60 &&
-      !g.active.some((h) => h.injured) &&
-      g.south > 0
+    h = g.formation.starters.flatMap((id) => id ? g.campOfficer(id) ?? [] : [])[0] ?? g.active[0],
+    available = g.canExpedition(c)
   return (
     <aside className="intel panel">
       <div className="panelhead">
@@ -168,13 +166,7 @@ export function Intel({
           <Icon name={own ? 'army' : 'sword'} />
           {own
             ? '整备出阵武将'
-            : g.south === 0
-              ? '南下军临 · 本卷终'
-              : !source
-                ? '尚未与领地接壤'
-                : g.active.some((h) => h.injured)
-                  ? '请先轮换伤员'
-                  : '挥师出征'}
+            : !source ? '尚未与领地接壤' : '进入中军大帐'}
           <Icon name="arrow" />
         </button>
       </div>
@@ -199,7 +191,7 @@ export function RosterStrip({
         </button>
       </div>
       <div className="hero-grid">
-        {g.active.map((h) => (
+        {g.formation.starters.flatMap((id) => id ? g.campOfficer(id) ?? [] : []).slice(0, 3).map((h) => (
           <button className="hero-card" key={h.id} onClick={manage}>
             <Emblem h={h} />
             <div>

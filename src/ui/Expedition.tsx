@@ -1,0 +1,432 @@
+import { useEffect, useState, type CSSProperties, type DragEvent } from 'react'
+import { unlock } from '../audio/sfx'
+import { fitForCamp, type BattleHonor, type Campaign } from '../core/campaign'
+import { battleOfficerId, campAssignments, completeCamp, reassignCamp, type CampSlot } from '../core/campFormation'
+import { adjacentLanes, canRaid, INTENT_LABELS, LANES, LANE_INFO, parseTacticalIntent, type Arm, type Lane, type TacticalIntent } from '../core/threeLaneBattle'
+import { stars, type City, type Hero } from '../core/model'
+import { Icon } from './Art'
+import { Portrait } from './Portrait'
+import { officerPortrait } from '../render3d/officerPortraits'
+import './expedition.css'
+
+const armNames: Record<Arm, string> = { shield: '重盾', spear: '长枪', infantry: '步兵', archer: '弓弩', lightCavalry: '轻骑', spearCavalry: '槊骑' }
+const filterNames = ['全部', '猛将', '军师', '休整'] as const
+const atlasPortraits = new Set(['wei-yan', 'dian-wei', 'jiang-wei', 'chen-dao'])
+const base = { kind: 'push' } as const
+const centerY = (lane: Lane) => (LANES.indexOf(lane) + 0.5) * 130
+const format = (value: number) => value.toLocaleString('zh-CN')
+
+export function conditionText(officer: Pick<Hero, 'stamina' | 'injured' | 'captured'>) {
+  return officer.captured ? '被俘' : officer.injured ? '重伤缺阵 ' + officer.injured + ' 旬' : '体能 ' + officer.stamina + '%'
+}
+
+function specialty(h: Hero) {
+  const profile = h.army
+  if (!profile || profile.role === 'strategist') return '军师'
+  return profile.raider ? '奇袭 · 步兵' : armNames[profile.arm]
+}
+
+function raidOfficer(h?: Hero) {
+  return !!h?.army && h.army.role !== 'strategist' && canRaid(h.army)
+}
+
+export function CampFace({ officer }: { officer: Hero }) {
+  const id = battleOfficerId(officer.id)
+  const identity = officer.army?.role !== 'strategist' && officer.army?.identity || id
+  return <span className="camp-face" data-camp-avatar={atlasPortraits.has(identity) ? identity : undefined}>
+    {!atlasPortraits.has(identity) && <Portrait name={officer.name} url={officer.portraitUrl ?? officerPortrait(identity)} />}
+  </span>
+}
+
+function Stamina({ value }: { value: number }) {
+  return <span className="camp-stamina" data-fitness={value < 30 ? 'low' : value < 70 ? 'tired' : 'fit'}>
+    <i style={{ width: value + '%' }} />
+  </span>
+}
+
+function ArrowMap({ lines }: { lines: { id: string; x: number; lane: Lane; intent: TacticalIntent; selected: boolean }[] }) {
+  return <svg className="camp-arrows" viewBox="0 0 1000 390" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <marker id="camp-arrowhead" markerWidth="27" markerHeight="23" refX="22" refY="11.5" orient="auto" markerUnits="userSpaceOnUse">
+        <path d="M 2 2 L 24 11.5 L 2 21 L 7 11.5 Z" fill="#f3d17a" stroke="#79531f" strokeWidth="2" />
+      </marker>
+      <marker id="camp-raidhead" markerWidth="31" markerHeight="27" refX="26" refY="13.5" orient="auto" markerUnits="userSpaceOnUse">
+        <path d="M 2 2 L 28 13.5 L 2 25 L 7 13.5 Z" fill="#ae3b28" stroke="#64271c" strokeWidth="2.4" />
+      </marker>
+    </defs>
+    {lines.map(({ id, x, lane, intent, selected }) => {
+      const y = centerY(lane), sx = x + 101
+      let path = 'M ' + sx + ' ' + y + ' H ' + Math.min(x + 190, 822)
+      if (intent.kind === 'support') {
+        const direction = Math.sign(centerY(intent.lane) - y)
+        const end = centerY(intent.lane) - direction * 34
+        path = 'M ' + sx + ' ' + (y + direction * 7) + ' C ' + (sx + 55) + ' ' + (y + direction * 7) +
+          ', 767 ' + (end - direction * 60) + ', 790 ' + end
+      } else if (intent.kind === 'raid') {
+        const edge = lane === 'bot' ? 364 : 24
+        const end = lane === 'bot' ? 220 : 164
+        path = 'M ' + (sx - 8) + ' ' + (y + (lane === 'bot' ? 6 : -6)) + ' C ' + (sx + 78) + ' ' + edge +
+          ', 858 ' + edge + ', 882 ' + ((y + edge) / 2) + ' Q 909 ' + (y + (lane === 'bot' ? -34 : 36)) + ', 870 ' + end
+      }
+      if (intent.kind === 'guard') return <g key={id} data-arrow={id} data-intent="guard" className={selected ? 'selected' : ''}>
+        <path className="camp-guard-rail" d={'M ' + (sx - 10) + ' ' + y + ' H ' + (sx + 45)} />
+        <path className="camp-guard-shield" d="M -11 -13 L 0 -17 L 11 -13 V -1 Q 10 9 0 13 Q -10 9 -11 -1 Z M -4 -4 H 4 M 0 -8 V 1" transform={'translate(' + (sx + 45) + ' ' + y + ')'} />
+      </g>
+      return <g key={id} className={'camp-arrow ' + intent.kind + (selected ? ' selected' : '')}
+        data-arrow={id} data-intent={intent.kind} data-target-lane={intent.kind === 'support' ? intent.lane : undefined}>
+        <path className="camp-arrow-rim" d={path} vectorEffect="non-scaling-stroke" />
+        <path className="camp-arrow-ink" d={path} vectorEffect="non-scaling-stroke"
+          markerEnd={'url(#' + (intent.kind === 'raid' ? 'camp-raidhead' : 'camp-arrowhead') + ')'} />
+      </g>
+    })}
+  </svg>
+}
+
+type DragSource = { id: string; starter?: number }
+const dragMime = 'application/x-sanguo-officer'
+function readDrag(event: DragEvent) {
+  try { return JSON.parse(event.dataTransfer.getData(dragMime)) as DragSource } catch { return undefined }
+}
+
+export function Expedition({ campaign, city, rehearsal = false, back, ready, changed }: {
+  campaign: Campaign
+  city: City
+  rehearsal?: boolean
+  back: () => void
+  ready: () => void
+  changed: () => void
+}) {
+  const draft = campaign.formation
+  const [selected, setSelected] = useState<string | null>(draft.starters[0])
+  const [placing, setPlacing] = useState(false)
+  const [filter, setFilter] = useState<(typeof filterNames)[number]>('全部')
+  const [rosterPage, setRosterPage] = useState(0)
+  const [pageSize, setPageSize] = useState(() => window.innerHeight < 690 ? 5 : 7)
+  const [notice, setNotice] = useState('')
+  useEffect(() => {
+    const resize = () => setPageSize(window.innerHeight < 690 ? 5 : 7)
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+
+  const assignments = campAssignments(draft)
+  const officer = selected ? campaign.campOfficer(selected) : undefined
+  const selectedSlot = selected ? assignments.get(selected) : undefined
+  const lineup = draft.starters.map((id, index) => {
+    const lane = draft.lanes[index]
+    const previous = draft.lanes.slice(0, index).filter((entry) => entry === lane).length
+    const laneSeats = draft.lanes.filter((entry) => entry === lane).length
+    const x = laneSeats === 1 ? 446 : previous === 0 ? 308 : 607
+    const member = id ? campaign.campOfficer(id) : undefined
+    const intent = member?.army && member.army.role !== 'strategist' ? parseTacticalIntent(draft.tacticalIntents[id!], lane, member.army) : base
+    return { id, lane, x, intent, member, index }
+  })
+  const selectedStarter = selectedSlot?.kind === 'starters' ? lineup[selectedSlot.index] : undefined
+  const opening = selectedStarter?.intent
+  const advisor = draft.advisor ? campaign.campOfficer(draft.advisor) : undefined
+  const intel = campaign.defenderPlan(city)
+  const estimate = campaign.campEstimate(draft)
+  const battleFormation = completeCamp(draft, rehearsal && !Object.keys(draft.tacticalIntents).length)
+  const readyCount = (ids: (string | null)[]) => ids.filter((id) => {
+    const h = id && campaign.campOfficer(id)
+    return h && fitForCamp(h, campaign.turn)
+  }).length
+  const startCount = readyCount(draft.starters), reserveCount = readyCount(draft.reserves)
+  const advisorCount = advisor && fitForCamp(advisor, campaign.turn) ? 1 : 0
+  const canLaunch = campaign.canExpedition(city) && battleFormation && startCount === 5 && reserveCount === 3 && advisorCount
+  const rosterOrder = new Map([...draft.starters, ...draft.reserves, draft.advisor].map((id, index) => [id, index]))
+  const rosterRank = (h: Hero) => h.id.startsWith('capt-') ? -1 : rosterOrder.get(battleOfficerId(h.id)) ?? 99
+  const roster = campaign.roster.filter((h) => {
+    const id = battleOfficerId(h.id)
+    if (filter === '猛将') return h.army?.role !== 'strategist'
+    if (filter === '军师') return h.army?.role === 'strategist'
+    if (filter === '休整') return !assignments.has(id) || !fitForCamp(h, campaign.turn)
+    return true
+  }).sort((a, b) => rosterRank(a) - rosterRank(b))
+  const lastPage = Math.max(0, Math.ceil(roster.length / pageSize) - 1)
+  const currentPage = Math.min(rosterPage, lastPage)
+
+  function assign(id: string, slot?: CampSlot) {
+    const hero = campaign.campOfficer(id)
+    if (!hero || (slot && !fitForCamp(hero, campaign.turn))) return
+    if (slot && (slot.kind === 'advisor') !== (hero.army?.role === 'strategist')) {
+      setNotice(slot.kind === 'advisor' ? '场外军师席仅接纳军师' : '请将军师编入场外军师席')
+      return
+    }
+    campaign.formation = reassignCamp(draft, id, slot)
+    setSelected(id)
+    setPlacing(false)
+    setNotice('')
+    changed()
+  }
+
+  function chooseSlot(slot: CampSlot, current: string | null) {
+    if (placing && selected && selected !== current) assign(selected, slot)
+    else {
+      setSelected(current)
+      setPlacing(false)
+      setNotice('')
+    }
+  }
+
+  function tactics(index: number, value: TacticalIntent) {
+    const { id, member, lane } = lineup[index]
+    if (!id || !member?.army || member.army.role === 'strategist') return
+    const next = parseTacticalIntent(value, lane, member.army)
+    if (next.kind !== value.kind) return
+    const tacticalIntents = { ...draft.tacticalIntents }
+    if (next.kind === 'raid') {
+      for (const other of Object.keys(tacticalIntents)) {
+        if (other !== id && tacticalIntents[other].kind === 'raid') delete tacticalIntents[other]
+      }
+    }
+    if (next.kind === 'push') delete tacticalIntents[id]
+    else tacticalIntents[id] = next
+    campaign.formation = { ...draft, tacticalIntents }
+    setSelected(id)
+    setPlacing(false)
+    setNotice('')
+    changed()
+  }
+
+  function startDrag(event: DragEvent, id: string, starter?: number) {
+    event.dataTransfer.setData(dragMime, JSON.stringify({ id, starter }))
+    event.dataTransfer.effectAllowed = starter === undefined ? 'move' : 'copyMove'
+    setSelected(id)
+    setPlacing(false)
+  }
+
+  function dropAtSlot(event: DragEvent, slot: CampSlot) {
+    event.preventDefault()
+    event.stopPropagation()
+    const dragged = readDrag(event)
+    if (dragged) assign(dragged.id, slot)
+  }
+
+  function dropOnField(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    const dragged = readDrag(event)
+    if (!dragged) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const x = (event.clientX - bounds.left) / bounds.width, y = (event.clientY - bounds.top) / bounds.height
+    const lane = LANES[Math.min(2, Math.max(0, Math.floor(y * 3)))]
+    if (dragged.starter === undefined) {
+      const inLane = lineup.filter((entry) => entry.lane === lane)
+      const target = inLane.find((entry) => !entry.id) ?? inLane[Math.min(inLane.length - 1, x > 0.49 ? 1 : 0)]
+      if (target) assign(dragged.id, { kind: 'starters', index: target.index })
+      return
+    }
+    const origin = lineup[dragged.starter]
+    if (x > 0.75 && (y < 0.19 || y > 0.81) && raidOfficer(origin.member)) tactics(origin.index, { kind: 'raid' })
+    else if (adjacentLanes(origin.lane).includes(lane)) tactics(origin.index, { kind: 'support', lane })
+    else if (lane === origin.lane) tactics(origin.index, { kind: x * 1000 < origin.x + 58 ? 'guard' : 'push' })
+  }
+
+  const summary = selectedStarter?.member && opening
+    ? selectedStarter.member.name + ' · ' + (opening.kind === 'raid'
+      ? (selectedStarter.lane === 'bot' ? '平川' : '林间') + '密道绕后 → 敌军后排'
+      : opening.kind === 'support'
+        ? LANE_INFO[selectedStarter.lane].label + (selectedStarter.member.army?.role === 'adc' ? '斜射' : '斜插') + ' → ' + LANE_INFO[opening.lane].label
+        : opening.kind === 'guard' ? '就地固守 · 开场 20 秒降低体能消耗' : '沿' + LANE_INFO[selectedStarter.lane].label + '正面推进')
+    : '选中首发将领布置开局战术'
+
+  return <main className="camp-shell" onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
+    <header className="camp-header">
+      <div className="camp-title"><h1>中军大帐 <span>·</span> 阵型编排</h1>
+        <p>第 {String(campaign.turn).padStart(2, '0')} 旬 <span>│</span> {city.name}{city.owner === 'shu' ? '守备' : '之战'} · 阵前筹备</p>
+      </div>
+      <div className="camp-accounts" aria-label="军中资源">
+        <span><Icon name="coin" />黄金 <b>{format(campaign.silver)}</b><small>贯</small></span>
+        <span><Icon name="grain" />军粮 <b>{format(campaign.grain)}</b><small>石</small></span>
+        <span><Icon name="flag" />全军士气 <b>{campaign.morale}</b></span>
+      </div>
+      <div className="camp-actions">
+        <button type="button" className="camp-march" disabled={!canLaunch}
+          onClick={() => {
+            if (battleFormation && campaign.startThreeLane(battleFormation, city.id)) ready()
+            else setNotice('军粮或可出征兵力不足，请检查军备')
+          }}><Icon name="sword" size={20} />出征{city.name}</button>
+        <button type="button" onClick={back}>返回天下</button>
+      </div>
+    </header>
+    <div className="camp-body">
+      <div className="camp-board">
+        <section className="camp-deployment" aria-label="三路部署与开局箭线">
+          <h2 className="camp-plaque"><span>阵线部署 · 三路沙盘</span></h2>
+          <div className="camp-field" onDragOver={(event) => event.preventDefault()} onDrop={dropOnField}>
+            <div className="camp-lanes">
+              {LANES.map((lane) => {
+                const units = intel.filter((s) => s.lane === lane)
+                const arms = [...new Set(units.map((s) => armNames[s.arm]))].join(' · ')
+                return <div key={lane} className="camp-lane" data-lane={lane}>
+                  <div className="camp-terrain"><strong>{LANE_INFO[lane].label} · {LANE_INFO[lane].terrain}</strong></div>
+                  <div className="camp-scout"><small>{city.owner === 'shu' ? '本城军备' : '侦察 · 守军'}</small>
+                    <b>{city.owner === 'shu' ? '兵粮整备' : '约 ' + format(units.reduce((sum, s) => sum + s.maxTroops, 0)) + ' 人'}</b>
+                    {city.owner !== 'shu' && <span>{arms || '暂无标记'}</span>}
+                  </div>
+                </div>
+              })}
+            </div>
+            <ArrowMap lines={lineup.flatMap(({ id, x, lane, intent }) => id ? [{ id, x, lane, intent, selected: id === selected }] : [])} />
+            {lineup.map(({ id, x, lane, member, index, intent }) => <button type="button" key={index}
+              className={'camp-starter' + (member ? '' : ' camp-empty') + (member && !fitForCamp(member, campaign.turn) ? ' camp-unfit' : '')}
+              aria-label={member ? '首发 ' + member.name : LANE_INFO[lane].label + '空席'}
+              aria-pressed={!!id && id === selected && !placing}
+              data-camp-slot="starter" data-camp-slot-index={index} data-assigned={id ?? ''} data-start-lane={lane}
+              data-tactical-intent={intent.kind}
+              style={{ '--slot-x': x / 10 + '%', '--slot-y': centerY(lane) / 3.9 + '%' } as CSSProperties}
+              draggable={!!id && !!member && fitForCamp(member, campaign.turn)}
+              onDragStart={(event) => id && startDrag(event, id, index)}
+              onDragOver={(event) => { event.preventDefault() }}
+              onDrop={(event) => dropAtSlot(event, { kind: 'starters', index })}
+              onClick={() => chooseSlot({ kind: 'starters', index }, id)}>
+              {member ? <><CampFace officer={member} /><span className="camp-starter-info">
+                <strong>{member.name}</strong>
+                <span className="camp-stars" aria-label={stars(member.rating) + ' 星'}>{'★'.repeat(stars(member.rating))}</span>
+                <Stamina value={member.stamina} /><small>{specialty(member)} <span>{member.stamina}%</span></small>
+              </span></> : <><Icon name="plus" /><span>首发空席</span></>}
+            </button>)}
+          </div>
+          <div className="camp-tactical">
+            <div className="camp-intents" role="group" aria-label="战前开局战术">
+              {(Object.keys(INTENT_LABELS) as TacticalIntent['kind'][]).map((kind) => <button type="button" key={kind}
+                data-intent-button={kind} aria-pressed={opening?.kind === kind}
+                disabled={!selectedStarter?.member || !fitForCamp(selectedStarter.member, campaign.turn) || kind === 'raid' && !raidOfficer(selectedStarter.member)}
+                onClick={() => selectedStarter && tactics(selectedStarter.index, kind === 'support'
+                  ? { kind, lane: adjacentLanes(selectedStarter.lane)[0] } : { kind })}>
+                <i aria-hidden="true">{kind === 'guard' ? '⛨' : kind === 'support' ? '↗' : kind === 'raid' ? '⤺' : '➝'}</i>
+                {INTENT_LABELS[kind]}
+              </button>)}
+              {opening?.kind === 'support' && selectedStarter && <select aria-label="协防目标战线" value={opening.lane}
+                onChange={(event) => tactics(selectedStarter.index, { kind: 'support', lane: event.target.value as Lane })}>
+                {adjacentLanes(selectedStarter.lane).map((lane) => <option key={lane} value={lane}>{LANE_INFO[lane].label}</option>)}
+              </select>}
+            </div>
+            <div className="camp-brief" role="status" data-tactical-summary>
+              <Icon name="flag" size={12} />{summary}
+            </div>
+          </div>
+        </section>
+        <div className="camp-trays">
+          <section className="camp-rail camp-reserves" aria-label="后营预备队">
+            <h2 className="camp-plaque"><span>后营预备队（{reserveCount}/3）</span></h2>
+            <div className="camp-reserve-cards">
+              {draft.reserves.map((id, index) => {
+                const h = id && campaign.campOfficer(id)
+                return <button type="button" className={'camp-portrait-card' + (h && !fitForCamp(h, campaign.turn) ? ' camp-unfit' : '')}
+                  key={index} data-camp-slot="reserve" data-camp-slot-index={index} data-assigned={id ?? ''}
+                  aria-label={h ? '预备 ' + h.name : '后营空席 ' + (index + 1)} aria-pressed={!!id && id === selected && !placing}
+                  draggable={!!h && fitForCamp(h, campaign.turn)}
+                  onDragStart={(event) => id && startDrag(event, id)}
+                  onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropAtSlot(event, { kind: 'reserves', index })}
+                  onClick={() => chooseSlot({ kind: 'reserves', index }, id)}>
+                  {h ? <><CampFace officer={h} /><span className="camp-card-star">★{stars(h.rating)}</span>
+                    {(raidOfficer(h) || h.army?.role === 'assassin') && <span className="camp-card-trait">奇兵</span>}
+                    <span className="camp-card-caption"><strong>{h.name}</strong><span>{h.stamina}%</span><Stamina value={h.stamina} /></span>
+                  </> : <span className="camp-portrait-vacancy"><Icon name="plus" />预备空席</span>}
+                </button>
+              })}
+            </div>
+          </section>
+          <section className="camp-rail camp-advisor" aria-label="场外军师">
+            <h2 className="camp-plaque"><span>场外军师（{advisorCount}/1）</span></h2>
+            <button type="button" className={'camp-portrait-card' + (advisor && !fitForCamp(advisor, campaign.turn) ? ' camp-unfit' : '')}
+              aria-label={advisor ? '军师 ' + advisor.name : '军师空席'} data-camp-slot="advisor" data-assigned={draft.advisor ?? ''}
+              draggable={!!advisor && fitForCamp(advisor, campaign.turn)}
+              onDragStart={(event) => draft.advisor && startDrag(event, draft.advisor)}
+              onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropAtSlot(event, { kind: 'advisor' })}
+              onClick={() => chooseSlot({ kind: 'advisor' }, draft.advisor)}>
+              {advisor ? <><CampFace officer={advisor} /><span className="camp-card-caption"><strong>{advisor.name}</strong>
+                <span>计谋 {Math.round(advisor.attrs.谋略)}</span></span></> : <span className="camp-portrait-vacancy"><Icon name="plus" />军师空席</span>}
+            </button>
+          </section>
+        </div>
+        <div className="camp-totals">
+          <span>首发 <b>{startCount}/5</b></span><span>预备队 <b>{reserveCount}/3</b></span>
+          <span>军师 <b>{advisorCount}/1</b></span><span>预估战力 <b>{format(estimate.power)}</b></span>
+          <span>士气增益 <b className="camp-good">+{estimate.bonus}%</b></span>
+        </div>
+      </div>
+
+      <section className="camp-rail camp-roster" aria-label="大军名册">
+        <h2 className="camp-plaque"><span>大军名册</span></h2>
+        <div className="camp-tabs" role="group" aria-label="筛选名册">
+          {filterNames.map((item) => <button type="button" key={item} aria-pressed={item === filter} onClick={() => {
+            setFilter(item)
+            setRosterPage(0)
+          }}>{item}</button>)}
+        </div>
+        <div className="camp-roster-tools">
+          <span role="status">{notice || (placing && officer ? officer.name + ' · 请选择上阵席位' : '点选或拖拽入阵')}</span>
+          <button type="button" disabled={!selected || !selectedSlot} data-camp-rest onClick={() => selected && assign(selected)}
+            onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+              event.preventDefault()
+              const dragged = readDrag(event)
+              if (dragged) assign(dragged.id)
+            }}><Icon name="minus" size={13} />撤下休整</button>
+        </div>
+        <div className="camp-members">
+          {roster.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((h) => {
+            const id = battleOfficerId(h.id), slot = assignments.get(id)
+            const fit = fitForCamp(h, campaign.turn)
+            const profile = h.army && h.army.role !== 'strategist' ? h.army : undefined
+            const status = h.captured || h.injured ? conditionText(h)
+              : h.trained === campaign.turn ? '本旬特训' : profile?.troops === 0 ? '兵力告罄'
+                : h.stamina < 30 ? '体能告急·需轮休'
+                  : slot?.kind === 'starters' ? '首发' : slot?.kind === 'reserves' ? '预备' : slot?.kind === 'advisor' ? '军师' : '休整'
+            return <button type="button" key={h.id} className={'camp-member' + (!fit ? ' camp-unfit' : '')}
+              data-camp-officer={h.id} data-stamina={h.stamina} data-injured={h.injured} data-troops={profile?.troops}
+              data-status={status} data-assignment={slot?.kind ?? ''} aria-label={'名册 ' + h.name}
+              aria-pressed={id === selected && placing} aria-disabled={!fit} draggable={fit}
+              onDragStart={(event) => startDrag(event, id)}
+              onClick={() => {
+                if (!fit) { setNotice(status); return }
+                setNotice('')
+                setSelected(id)
+                setPlacing(true)
+              }}>
+              <CampFace officer={h} />
+              <span className="camp-member-name">
+                <strong>{h.name}</strong>
+                <small><b>★{stars(h.rating)}{stars(h.cap) > stars(h.rating) && '→' + stars(h.cap)}</b><span>{h.age}岁</span>
+                  <span className="camp-role"><Icon name={profile?.role === 'tank' ? 'army' : profile ? 'sword' : 'scroll'} size={12} />{specialty(h)}</span>
+                </small>
+              </span>
+              <span className="camp-member-state">
+                <b className={h.stamina < 30 || !fit ? 'camp-warn' : slot?.kind === 'starters' ? 'camp-good' : undefined}>{status}</b>
+                <small>体能 {h.stamina}%{profile && <span title="可出阵兵力"> · 兵 {format(profile.troops)}</span>}</small>
+                <Stamina value={h.stamina} />
+              </span>
+            </button>
+          })}
+          {!roster.length && <p className="camp-no-members">本筛选下无武将</p>}
+        </div>
+        <div className="camp-roster-pages">
+          <button type="button" disabled={currentPage === 0} onClick={() => setRosterPage(currentPage - 1)}>上页</button>
+          <span>{currentPage + 1} / {lastPage + 1} · {roster.length} 将</span>
+          <button type="button" disabled={currentPage === lastPage} onClick={() => setRosterPage(currentPage + 1)}>下页</button>
+        </div>
+      </section>
+    </div>
+  </main>
+}
+
+export function ExpeditionRoster({ honors, roster }: { honors: BattleHonor[]; roster: Hero[] }) {
+  const [page, setPage] = useState(0)
+  const mustered = new Set(honors.map(({ officer }) => officer.id))
+  const officers = [...honors, ...roster.filter((officer) => !mustered.has(officer.id)).map((officer) => ({ officer, score: null }))]
+  const pageSize = 9, pages = Math.ceil(officers.length / pageSize)
+  const current = Math.min(page, pages - 1)
+  return <section className="panel expedition-roster" aria-label="出征武将状态">
+    <div className="panelhead"><h2>出征武将状态</h2>{pages > 1 && <div className="expedition-roster-pages">
+      <button type="button" disabled={!current} onClick={() => setPage(current - 1)} aria-label="武将状态上页">上页</button>
+      <span>{current + 1} / {pages}</span>
+      <button type="button" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} aria-label="武将状态下页">下页</button>
+    </div>}</div>
+    <ul>{officers.slice(current * pageSize, (current + 1) * pageSize).map(({ officer, score }) => <li key={officer.id} data-campaign-officer={officer.id} data-rating={score ?? 'bench'}
+      data-stamina={officer.stamina} data-injured={officer.injured} data-captured={!!officer.captured}>
+      <strong>{officer.name}<small>{score === null ? '未出战' : score.toFixed(1) + ' 分'}</small></strong>
+      <span>{conditionText(officer)}{(officer.captured || officer.injured > 0) && ' · 体能 ' + officer.stamina + '%'}</span>
+    </li>)}</ul>
+  </section>
+}

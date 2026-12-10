@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { type Campaign } from '../core/campaign'
+import { BEHAVIOR_LABELS } from '../core/officerAbilities'
 import { stars, type Attribute } from '../core/model'
 import { technique } from '../core/battle'
 import { playScaleTick } from '../audio/sfx'
@@ -38,7 +39,7 @@ export function Recruitment({
               <p>
                 {h.age} 岁 · 潜力 {stars(h.cap)} 星
               </p>
-              <small>已入武将营</small>
+              <small>已入武将营{g.fieldBehavior(h) && ' · 将风 ' + BEHAVIOR_LABELS[g.fieldBehavior(h)!]}</small>
             </div>
           ) : (
             <button

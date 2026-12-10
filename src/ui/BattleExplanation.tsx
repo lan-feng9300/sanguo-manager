@@ -18,7 +18,7 @@ export function BattleExplanation({ decision, captures = [] }: { decision: Battl
       {decision.winner === 'shu' ? '追击战果' : decision.enemyName + '军追击'} · {captures.length ? (['fire', 'cavalry'] as const).map((method) => {
         const names = captures.filter((c) => c.method === method).map((c) => c.name)
         return names.length ? (method === 'fire' ? '火墙封门' : '轻骑截击') + '生擒' + names.join('、') : ''
-      }).filter(Boolean).join('，') : decision.winner === 'shu' ? '未擒获敌将' : '我军无人被擒'}
+      }).filter(Boolean).join('，') : decision.winner === 'shu' ? '未擒获敌将' : '追击阶段未生擒我军将领'}
     </p>}
   </div>
 }

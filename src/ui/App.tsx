@@ -7,7 +7,8 @@ import { Rewards } from './Rewards'
 import { Recruitment } from './Preparation'
 import { Icon } from './Art'
 import { Expedition, ExpeditionRoster } from './Expedition'
-type Page = 'map' | 'scout' | 'war' | 'reward' | 'expedition'
+import { BattleTraining } from './BattleTraining'
+type Page = 'map' | 'scout' | 'war' | 'reward' | 'expedition' | 'training'
 const War = lazy(() => import('./War').then(({ War }) => ({ default: War })))
 const campaignKey = 'sanguo-manager:campaign-v1'
 const tabs = [
@@ -53,8 +54,10 @@ export function App({ rehearsal = false }: { rehearsal?: boolean }) {
     setPage('expedition')
     setLogs(false)
   }
+  if (page === 'training')
+    return <BattleTraining campaign={g} changed={refresh} back={() => setPage('expedition')} />
   if (page === 'expedition')
-    return <Expedition campaign={g} city={c} rehearsal={rehearsal} back={done} ready={() => setPage('war')} changed={refresh} />
+    return <Expedition campaign={g} city={c} rehearsal={rehearsal} back={done} ready={() => setPage('war')} changed={refresh} train={() => setPage('training')} />
   if (page === 'war' && g.threeLaneBattle)
     return (
       <Suspense fallback={<main>正在集结兵马…</main>}>
@@ -189,6 +192,7 @@ export function App({ rehearsal = false }: { rehearsal?: boolean }) {
                 <Icon name="book" /> 战役纪事 <Icon name="next" size={12} />
               </button>
               <span>{g.log[0]}</span>
+              {g.result?.stamped && g.result.statistics && <button className="sub" onClick={() => setPage('reward')}>上场复盘</button>}
               {rehearsal ? <button className="sub" onClick={restart}><Icon name="target" />重开宛城演武</button> :
                 <a className="sub" href="/?show=battle3d"><Icon name="target" />阵前演武</a>}
               <button className="sub" onClick={() => {

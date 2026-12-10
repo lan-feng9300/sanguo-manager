@@ -52,6 +52,17 @@ function Strength({ game }: { game?: ThreeLaneBattle }) {
   const relief = game?.reliefWindow
   const limit = THREE_LANE_RULES.duration.limit
   const lateScores = forces && game?.takingOrders && game.elapsed >= limit - 8 && scoreLabels(forces.shu.score, forces.wei.score)
+  const recent = game?.takingOrders ? game.facts.filter((fact) => game.elapsed - fact.time <= 4.5) : []
+  const actions = recent.filter(({ kind }) => kind === 'flank' || kind === 'hold' || kind === 'halt')
+  const signals: { fact: (typeof recent)[number]; actors: string[] }[] = []
+  for (const fact of actions) {
+    const sameOrder = fact.kind === 'halt' && signals.find(({ fact: first }) =>
+      first.kind === 'halt' && first.time === fact.time && first.lane === fact.lane)
+    if (sameOrder) sameOrder.actors.push(fact.actor)
+    else if (signals.length < 2) signals.push({ fact, actors: [fact.actor] })
+  }
+  const condition = recent.filter((fact) => !actions.includes(fact)).at(-1)
+  if (condition && signals.length < 2) signals.push({ fact: condition, actors: [condition.actor] })
   return (
     <div className="b3-score" data-battle-hud>
       <div className="b3-tug">
@@ -92,15 +103,23 @@ function Strength({ game }: { game?: ThreeLaneBattle }) {
             const score = (situation?.advantage ?? 0.5) * 100
             const label = LANE_INFO[lane].label
             const status = !situation?.occupied ? '无人交锋' : situation.transfer ? '援' + LANE_INFO[situation.transfer].label : ''
+            const edge = score > 57 ? '占优' : score < 43 ? '吃紧' : '均势'
             return (
               <div key={lane} title={label + ' · ' + (status || '蜀军优势 ' + Math.round(score) + '%')}>
                 <span>{label}</span>
-                {status ? <small>{status}</small> : <div role="meter" aria-label={label + '蜀军优势'} aria-valuenow={Math.round(score)}><i style={{ width: pct(score) }} /></div>}
+                {status ? <small>{status}</small> : <>
+                  {game?.managed && <small data-lane-edge={lane} data-edge={edge}><i aria-hidden="true" />{edge}</small>}
+                  <div role="meter" aria-label={label + '蜀军优势'} aria-valuenow={Math.round(score)}><i style={{ width: pct(score) }} /></div>
+                </>}
               </div>
             )
           })}
         </div>
       </div>
+      {signals.map(({ fact, actors }) => <p key={fact.time + '/' + fact.kind + '/' + fact.actor + '/' + fact.target}
+        className="b3-field-fact" data-field-signal={fact.kind} data-signal-actor={fact.actor} data-signal-actors={actors.join(' ')}>
+        {actors.length === 1 ? fact.text : LANE_INFO[fact.lane].label + actors.map((id) => game?.unit(id)?.name).join('、') + '奉固守令，压住追击'}
+      </p>)}
     </div>
   )
 }
@@ -168,7 +187,7 @@ function UnitPlate({ squad, fallback, active, aimingSpell, aimed, open, call, se
       (squad.flank ? ' b3-unit-flanking' : '') + (danger ? ' b3-unit-danger' : '')}
       ref={attach} style={style} data-frontline={canRecall ? squad.id : undefined} data-unit={squad.id} data-unit-state={squad.state}
       data-stars={squad.stars} data-tier={tier} data-core={tier === 'legend' || undefined}
-      data-unit-action={squad.flank ? 'flank' : undefined} data-unit-danger={danger || undefined}>
+      data-unit-action={squad.flank ? 'flank' : squad.holdingFor ? 'cover' : undefined} data-unit-danger={danger || undefined}>
       <div className="b3-unit-anchor">
         {call && tier === 'legend' && <span key={call.key} className="b3-skill-call" data-skill={call.skill}>{call.title}！</span>}
         {canRecall || aimingSpell

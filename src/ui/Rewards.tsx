@@ -8,6 +8,8 @@ import { Portrait } from './Portrait'
 import { MapPanel } from './Atlas'
 import { playGongStamp, playScaleTick, unlock } from '../audio/sfx'
 import { CampFace, conditionText } from './Expedition'
+import { FieldReview } from './FieldReview'
+import { ABILITY_LABELS } from '../core/officerAbilities'
 import { BattleExplanation } from './BattleExplanation'
 import { officerPortrait } from '../render3d/officerPortraits'
 import './theater.css'
@@ -39,6 +41,7 @@ export function Rewards({
     changed()
   }
   function next() {
+    if (r.stamped) return done()
     if (beat === 'honors') setBeat(r.captive && !r.dealt ? 'table' : 'seal')
     else if (beat === 'table') resolve('release')
     else {
@@ -82,21 +85,23 @@ export function Rewards({
       {beat === 'honors' ? (
         <section className="fm-honors" aria-label="全军 0 至 10 分评分">
           {r.decision && <BattleExplanation decision={r.decision} captures={r.pursuitCaptures} />}
+          {r.statistics && <FieldReview stats={r.statistics} enemyName={r.decision?.enemyName ?? '守'} />}
           <div className="fm-honors-header"><div className="fm-mvp" data-mvp={r.mvp.id} data-mvp-promotion={promotion}>
             <CampFace officer={r.mvp} />
             <div><strong>本场首功 · {r.mvp.name}</strong>
-              <small>武将评级 {r.before.toFixed(1)} → {r.after.toFixed(1)}</small>
+              <small>武将评级 {r.before.toFixed(1)}{r.after !== r.before && ' → ' + r.after.toFixed(1)}</small>
               {promotion && <em> · 破境升至{stars(r.after)}星</em>}
             </div>
           </div><span>全军余兵 {r.survivors.toLocaleString()}</span></div>
           <table>
-            <thead><tr><th scope="col">武将</th><th scope="col">评分 / 10</th><th scope="col">杀伤</th><th scope="col">余兵</th><th scope="col">战后状态</th></tr></thead>
-            <tbody>{r.honors?.map(({ officer, score, damage, survivors }) => (
-              <tr key={officer.id} data-honor={officer.id} data-rating={score ?? 'bench'} data-stamina={officer.stamina}
-                data-injured={officer.injured} data-captured={!!officer.captured} data-survivors={survivors ?? ''}>
+            <thead><tr><th scope="col">武将</th><th scope="col">评分 / 10</th><th scope="col">杀伤</th><th scope="col">余兵</th><th scope="col">战后状态</th>{r.statistics && <th scope="col">实战成长</th>}</tr></thead>
+            <tbody>{r.honors?.map(({ officer, score, damage, survivors, practice, condition = officer }) => (
+              <tr key={officer.id} data-honor={officer.id} data-rating={score ?? 'bench'} data-stamina={condition.stamina}
+                data-injured={condition.injured} data-captured={!!condition.captured} data-survivors={survivors ?? ''}>
                 <th scope="row">{officer.name}</th><td>{score === null ? '未出战' : score.toFixed(1)}</td>
                 <td>{score === null ? '—' : Math.round(damage).toLocaleString()}</td><td>{survivors?.toLocaleString() ?? '—'}</td>
-                <td>{conditionText(officer)}{(officer.captured || officer.injured > 0) && ' · 体能 ' + officer.stamina + '%'}</td>
+                <td>{conditionText(condition)}{(condition.captured || condition.injured > 0) && ' · 体能 ' + condition.stamina + '%'}</td>
+                {r.statistics && <td data-field-practice={practice?.ability}>{practice && practice.amount > 0 ? ABILITY_LABELS[practice.ability] + ' +' + practice.amount : '—'}</td>}
               </tr>
             ))}</tbody>
           </table>
@@ -195,7 +200,7 @@ export function Rewards({
               : '第三拍 · 捷报'}
         </span>
         <button className="sub" onClick={next}>
-          {beat === 'table' ? '快进 · 礼遇放归' : beat === 'honors'
+          {r.stamped ? '返回沙盘' : beat === 'table' ? '快进 · 礼遇放归' : beat === 'honors'
             ? r.captive && !r.dealt ? '前往帐前招降' : '查看疆域战报'
             : '返回沙盘'}{' '}
           <Icon name="next" size={14} />

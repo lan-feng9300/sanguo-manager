@@ -501,10 +501,10 @@ export class BattleController {
   private publishStep(from: number) {
     const { tick, elapsed, winner, events, squads, strategy, pursuit, ambush } = this.game
     window.dispatchEvent(new CustomEvent('sanguo:battle-step', { detail: {
-      tick, elapsed, winner, strategy, ambush, decision: this.game.decision, events: events.slice(from),
+      tick, elapsed, winner, strategy, ambush, facts: this.game.facts, decision: this.game.decision, events: events.slice(from),
       pursuit: pursuit && { side: pursuit.side, startTick: pursuit.startTick, endTick: pursuit.endTick, captured: [...pursuit.captured] },
-      squads: squads.map(({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained }) =>
-        ({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained })),
+      squads: squads.map(({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor, abilities, volleys, numbers }) =>
+        ({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor, abilities, volleys, numbers: { ...numbers } })),
     } }))
   }
 
@@ -547,7 +547,7 @@ export class BattleController {
     const frameTime = Math.min(0.08, real)
     this.previous = now
     this.visualTime += frameTime * this.speed
-    if (this.started) this.carry += real
+    if (this.started) this.carry += real * (this.game.managed ? this.speed : 1)
     else if (this.routeArt) {
       this.openingAt ??= now
       const elapsed = (now - this.openingAt) / 1000
@@ -561,7 +561,7 @@ export class BattleController {
     if (this.playtest && (this.game.tick === 0 || this.game.events.length)) this.publishStep(0)
     while (this.carry >= BATTLE_STEP && !this.game.winner) {
       const previousEvents = this.game.events.length
-      this.game.step(this.speed)
+      this.game.step(this.game.managed ? 1 : this.speed)
       if (this.playtest) this.publishStep(previousEvents)
       this.carry -= BATTLE_STEP
     }

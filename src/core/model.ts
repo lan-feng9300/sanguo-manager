@@ -1,3 +1,4 @@
+import type { Abilities } from './officerAbilities'
 import type { Arm, Role } from './threeLaneBattle'
 
 export type Skill = 'lance' | 'roar' | 'fire'
@@ -38,6 +39,7 @@ export interface Hero {
   injured: number
   captured?: true
   trained: number
+  battlePractice?: Partial<Abilities>
   army?: { role: 'strategist' } | { role: Role; arm: Arm; troops: number; identity?: string; raider?: true }
 }
 export const stars = (r: number) =>

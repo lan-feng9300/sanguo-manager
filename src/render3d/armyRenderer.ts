@@ -274,16 +274,16 @@ export class ArmyRenderer {
     }
   }
 
-  update(game: ThreeLaneBattle, dt: number, time: number) {
+  update(game: ThreeLaneBattle, dt: number, time: number, revealEnemy = true) {
     for (const batch of this.batches.values()) batch.used = 0
     this.shadow.count = 0
     this.guardShields.count = 0
     for (const s of game.squads) {
       const formation = this.formations.get(s.id)!
       const { banner, center } = formation
-      const visible = holdsLine(s) || s.state === 'raiding' || s.state === 'marching' || s.state === 'retreating' || s.state === 'routed'
+      const visible = (s.side === 'shu' || revealEnemy) && (holdsLine(s) || s.state === 'raiding' || s.state === 'marching' || s.state === 'retreating' || s.state === 'routed')
       banner.root.visible = visible
-      formation.showOrder = !!formation.mark && s.state === 'frontline' && !s.flank && game.takingOrders
+      formation.showOrder = visible && !!formation.mark && s.state === 'frontline' && !s.flank && game.takingOrders
       if (formation.mark) formation.mark.visible = formation.showOrder && game.order(s) !== 'guard'
       if (!visible) {
         formation.shown = false
@@ -316,8 +316,10 @@ export class ArmyRenderer {
         this.draw(s, -THREE_LANE_RULES.field.campX - [0.2, 0.68, 0.32][i], [-2.35, 2.35, 0.06][i], time, 0.61)
       }
     }
-    const wei = game.squads.filter((s) => s.side === 'wei' && s.state === 'reserve')
-    wei.forEach((s, i) => this.draw(s, THREE_LANE_RULES.field.campX + 0.3, i ? 2.12 : -2.24, time, 0.61))
+    if (revealEnemy) {
+      const wei = game.squads.filter((s) => s.side === 'wei' && s.state === 'reserve')
+      wei.forEach((s, i) => this.draw(s, THREE_LANE_RULES.field.campX + 0.3, i ? 2.12 : -2.24, time, 0.61))
+    }
     for (const batch of this.batches.values()) {
       batch.mesh.count = batch.used
       batch.mesh.instanceMatrix.needsUpdate = true

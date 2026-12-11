@@ -1,17 +1,18 @@
-import { useEffect, useState, type CSSProperties, type DragEvent } from 'react'
+import { useEffect, useLayoutEffect, useState, type CSSProperties, type DragEvent } from 'react'
 import { unlock } from '../audio/sfx'
 import { fitForCamp, type BattleHonor, type Campaign } from '../core/campaign'
 import { battleOfficerId, campAssignments, completeCamp, reassignCamp, type CampSlot } from '../core/campFormation'
-import { adjacentLanes, canRaid, INTENT_LABELS, LANES, LANE_INFO, parseTacticalIntent, type Arm, type Lane, type TacticalIntent } from '../core/threeLaneBattle'
+import { ARM_LABELS } from '../core/opponentIntel'
+import type { RehearsalOpponentId } from '../core/rehearsalOpponents'
+import { adjacentLanes, canRaid, INTENT_LABELS, LANES, LANE_INFO, parseTacticalIntent, type Lane, type TacticalIntent } from '../core/threeLaneBattle'
 import { ABILITIES, ABILITY_DETAILS, ABILITY_LABELS, BEHAVIOR_LABELS } from '../core/officerAbilities'
-import { CampForecast } from './CampForecast'
+import { OpponentIntel } from './OpponentIntel'
 import { stars, type City, type Hero } from '../core/model'
 import { Icon } from './Art'
 import { Portrait } from './Portrait'
 import { officerPortrait } from '../render3d/officerPortraits'
 import './expedition.css'
 
-const armNames: Record<Arm, string> = { shield: '重盾', spear: '长枪', infantry: '步兵', archer: '弓弩', lightCavalry: '轻骑', spearCavalry: '槊骑' }
 const filterNames = ['全部', '猛将', '军师', '休整'] as const
 const atlasPortraits = new Set(['wei-yan', 'dian-wei', 'jiang-wei', 'chen-dao'])
 const base = { kind: 'push' } as const
@@ -26,7 +27,7 @@ export function conditionText(officer: Pick<Hero, 'stamina' | 'injured' | 'captu
 function specialty(h: Hero) {
   const profile = h.army
   if (!profile || profile.role === 'strategist') return '军师'
-  return profile.raider ? '奇袭 · 步兵' : armNames[profile.arm]
+  return profile.raider ? '奇袭 · 步兵' : ARM_LABELS[profile.arm]
 }
 
 function raidOfficer(h?: Hero) {
@@ -91,10 +92,11 @@ function readDrag(event: DragEvent) {
   try { return JSON.parse(event.dataTransfer.getData(dragMime)) as DragSource } catch { return undefined }
 }
 
-export function Expedition({ campaign, city, rehearsal = false, back, ready, changed, train }: {
+export function Expedition({ campaign, city, rehearsal = false, chooseOpponent, back, ready, changed, train }: {
   campaign: Campaign
   city: City
   rehearsal?: boolean
+  chooseOpponent?: (opponent: RehearsalOpponentId) => void
   back: () => void
   ready: () => void
   changed: () => void
@@ -107,6 +109,7 @@ export function Expedition({ campaign, city, rehearsal = false, back, ready, cha
   const [rosterPage, setRosterPage] = useState(0)
   const [pageSize, setPageSize] = useState(() => window.innerHeight < 690 ? 5 : 7)
   const [notice, setNotice] = useState('')
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [city.id])
   useEffect(() => {
     const resize = () => setPageSize(window.innerHeight < 690 ? 5 : 7)
     window.addEventListener('resize', resize)
@@ -128,7 +131,6 @@ export function Expedition({ campaign, city, rehearsal = false, back, ready, cha
   const selectedStarter = selectedSlot?.kind === 'starters' ? lineup[selectedSlot.index] : undefined
   const opening = selectedStarter?.intent
   const advisor = draft.advisor ? campaign.campOfficer(draft.advisor) : undefined
-  const intel = campaign.defenderPlan(city)
   const formation = completeCamp(draft, rehearsal && !Object.keys(draft.tacticalIntents).length)
   const battleFormation = formation && (rehearsal ? formation : { ...formation, rules: 'manager' as const })
   const battlePlan = battleFormation && campaign.planThreeLane(battleFormation, city.id)
@@ -258,22 +260,15 @@ export function Expedition({ campaign, city, rehearsal = false, back, ready, cha
       </div>
     </header>
     <div className="camp-body">
+      <OpponentIntel key={city.owner === 'shu' ? city.id : 'enemy'} campaign={campaign} city={city} rehearsal={rehearsal} battlePlan={battlePlan} chooseOpponent={chooseOpponent} />
       <div className={'camp-board' + (rehearsal ? '' : ' camp-board-managed')}>
         <section className="camp-deployment" aria-label="三路部署与开局箭线">
           <h2 className="camp-plaque"><span>阵线部署 · 三路沙盘</span></h2>
           <div className="camp-field" onDragOver={(event) => event.preventDefault()} onDrop={dropOnField}>
             <div className="camp-lanes">
-              {LANES.map((lane) => {
-                const units = intel.filter((s) => s.lane === lane && s.reinforcementAt === undefined && !s.ambush)
-                const arms = [...new Set(units.map((s) => armNames[s.arm]))].join(' · ')
-                return <div key={lane} className="camp-lane" data-lane={lane}>
-                  <div className="camp-terrain"><strong>{LANE_INFO[lane].label} · {LANE_INFO[lane].terrain}</strong></div>
-                  <div className="camp-scout"><small>{city.owner === 'shu' ? '本城军备' : '守军首发'}</small>
-                    <b>{city.owner === 'shu' ? '兵粮整备' : '约 ' + format(units.reduce((sum, s) => sum + s.maxTroops, 0)) + ' 人'}</b>
-                    {city.owner !== 'shu' && <span>{arms || '暂无标记'}</span>}
-                  </div>
-                </div>
-              })}
+              {LANES.map((lane) => <div key={lane} className="camp-lane" data-lane={lane}>
+                <div className="camp-terrain"><strong>{LANE_INFO[lane].label} · {LANE_INFO[lane].terrain}</strong></div>
+              </div>)}
             </div>
             <ArrowMap lines={lineup.flatMap(({ id, x, lane, intent }) => id ? [{ id, x, lane, intent, selected: id === selected }] : [])} />
             {lineup.map(({ id, x, lane, member, index, intent, laneSeats }) => <button type="button" key={index}
@@ -327,7 +322,6 @@ export function Expedition({ campaign, city, rehearsal = false, back, ready, cha
             </div>}
           </div>
         </section>
-        {!rehearsal && <CampForecast input={battlePlan} />}
         <div className="camp-trays">
           <section className="camp-rail camp-reserves" aria-label="后营预备队">
             <h2 className="camp-plaque"><span>后营预备队（{reserveCount}/3）</span></h2>
@@ -364,7 +358,7 @@ export function Expedition({ campaign, city, rehearsal = false, back, ready, cha
         </div>
         <div className="camp-totals">
           <span>首发 <b>{startCount}/5</b></span><span>预备队 <b>{reserveCount}/3</b></span>
-          <span>军师 <b>{advisorCount}/1</b></span><span>开战士气 <b className="camp-good">{Math.min(100, campaign.morale + 8)}</b></span>
+          <span>军师 <b>{advisorCount}/1</b></span><span>开战士气 <b className="camp-good">{campaign.expeditionMorale}</b></span>
         </div>
       </div>
 

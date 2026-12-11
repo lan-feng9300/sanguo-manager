@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useCallback } from 'react'
 import { Campaign } from '../core/campaign'
 import { completeCamp } from '../core/campFormation'
+import { REHEARSAL_CAMP_URL, REHEARSAL_OPPONENTS, type RehearsalOpponentId } from '../core/rehearsalOpponents'
 import { soundOn, unlock } from '../audio/sfx'
 import { MapPanel, Intel, RosterStrip } from './Atlas'
 import { Rewards } from './Rewards'
@@ -16,7 +17,7 @@ const tabs = [
   ['scout', 'scroll', '求贤台'],
   ['expedition', 'army', '武将营'],
 ] as const
-function loadCampaign(rehearsal: boolean, muster = rehearsal) {
+function loadCampaign(rehearsal: boolean, muster = rehearsal, opponent?: RehearsalOpponentId) {
   if (!rehearsal) {
     try {
       const raw = window.localStorage.getItem(campaignKey)
@@ -26,14 +27,14 @@ function loadCampaign(rehearsal: boolean, muster = rehearsal) {
       // An unavailable or obsolete save still allows a new local campaign.
     }
   }
-  const campaign = new Campaign(207, true, rehearsal)
+  const campaign = new Campaign(207, true, rehearsal, opponent)
   const formation = muster && completeCamp(campaign.formation, true)
   if (formation) campaign.startThreeLane(formation)
   return campaign
 }
 
-export function App({ rehearsal = false }: { rehearsal?: boolean }) {
-  const [g, setCampaign] = useState(() => loadCampaign(rehearsal)),
+export function App({ rehearsal = false, rehearsalCamp = false }: { rehearsal?: boolean; rehearsalCamp?: boolean }) {
+  const [g, setCampaign] = useState(() => loadCampaign(rehearsal, rehearsal && !rehearsalCamp, rehearsalCamp ? 'wan' : undefined)),
     [page, setPage] = useState<Page>(() => g.threeLaneBattle ? 'war' : rehearsal ? 'expedition' : g.result && !g.result.stamped && g.target ? 'reward' : 'map'),
     [id, select] = useState(() => g.target?.id ?? 'wan'),
     [audio, setAudio] = useState(true),
@@ -48,20 +49,27 @@ export function App({ rehearsal = false }: { rehearsal?: boolean }) {
   }, [g, rehearsal]),
     c = g.cities.find((v) => v.id === id)!
   const done = useCallback(() => setPage('map'), [])
-  const restart = () => {
-    setCampaign(loadCampaign(true, false))
-    select('wan')
+  const currentOpponent = REHEARSAL_OPPONENTS.find((opponent) => opponent.id === c.id)?.id
+  const restart = (opponent: RehearsalOpponentId = 'wan', keepFormation = false) => {
+    const campaign = loadCampaign(true, false, opponent)
+    if (keepFormation && g.turn === 1) campaign.formation = g.formation
+    setCampaign(campaign)
+    select(opponent)
     setPage('expedition')
     setLogs(false)
   }
+  const chooseOpponent = rehearsal && g.turn === 1 && !g.result && currentOpponent && c.owner !== 'shu'
+    ? (opponent: RehearsalOpponentId) => { if (currentOpponent !== opponent) restart(opponent, true) }
+    : undefined
   if (page === 'training')
     return <BattleTraining campaign={g} changed={refresh} back={() => setPage('expedition')} />
   if (page === 'expedition')
-    return <Expedition campaign={g} city={c} rehearsal={rehearsal} back={done} ready={() => setPage('war')} changed={refresh} train={() => setPage('training')} />
+    return <Expedition campaign={g} city={c} rehearsal={rehearsal} chooseOpponent={chooseOpponent} back={done} ready={() => setPage('war')} changed={refresh} train={() => setPage('training')} />
   if (page === 'war' && g.threeLaneBattle)
     return (
       <Suspense fallback={<main>正在集结兵马…</main>}>
         <War battle={g.threeLaneBattle} opening={!rehearsal || Object.keys(g.formation.tacticalIntents).length > 0}
+          replay={rehearsal && rehearsalCamp ? () => restart(currentOpponent, true) : undefined}
           finish={() => {
             if (!g.settleThreeLane()) return
             refresh()
@@ -193,8 +201,8 @@ export function App({ rehearsal = false }: { rehearsal?: boolean }) {
               </button>
               <span>{g.log[0]}</span>
               {g.result?.stamped && g.result.statistics && <button className="sub" onClick={() => setPage('reward')}>上场复盘</button>}
-              {rehearsal ? <button className="sub" onClick={restart}><Icon name="target" />重开宛城演武</button> :
-                <a className="sub" href="/?show=battle3d"><Icon name="target" />阵前演武</a>}
+              {rehearsal ? <button className="sub" onClick={() => restart()}><Icon name="target" />重开演武</button> :
+                <a className="sub" href={REHEARSAL_CAMP_URL}><Icon name="target" />阵前演武</a>}
               <button className="sub" onClick={() => {
                 g.advanceTurn()
                 refresh()

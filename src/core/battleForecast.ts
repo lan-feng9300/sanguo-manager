@@ -110,9 +110,9 @@ export function matchup({ formation, stamina, setup }: ForecastInput) {
   return { shu: team('shu'), wei: team('wei'), lanes }
 }
 
-export function estimateWinRate(input: ForecastInput) {
+export function estimateWinRate(input: ForecastInput, seeds = FORECAST_SEEDS) {
   let wins = 0
-  for (const seed of FORECAST_SEEDS) {
+  for (const seed of seeds) {
     const battle = new ThreeLaneBattle(seed, input.formation, input.stamina, input.setup)
     while (!battle.decision) {
       const { tick } = battle
@@ -133,5 +133,5 @@ export function estimateWinRate(input: ForecastInput) {
     }
     if (battle.decision.winner === 'shu') wins++
   }
-  return { wins, rounds: FORECAST_ROUNDS }
+  return { wins, rounds: seeds.length }
 }

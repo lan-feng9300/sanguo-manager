@@ -1,3 +1,4 @@
-import { estimateWinRate, type ForecastInput } from '../core/battleForecast'
+import type { PublicForecast } from '../core/opponentIntel'
+import { estimateScoutRange } from '../core/scoutForecast'
 
-self.onmessage = (event: MessageEvent<ForecastInput>) => self.postMessage(estimateWinRate(event.data))
+self.onmessage = (event: MessageEvent<PublicForecast>) => self.postMessage(estimateScoutRange(event.data))

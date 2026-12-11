@@ -533,6 +533,7 @@ main.b3-shell {
 }
 .b3-result strong { white-space: nowrap; font: 700 23px var(--b3-serif); }
 .b3-result .battle-explanation { margin-top: 5px; }
+.b3-result-actions { display: grid; gap: 6px; }
 .b3-result button {
   white-space: nowrap;
   padding: 6px 9px;

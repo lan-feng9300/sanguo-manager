@@ -503,7 +503,7 @@ export class BattleController {
     window.dispatchEvent(new CustomEvent('sanguo:battle-step', { detail: {
       tick, elapsed, winner, strategy, ambush, facts: this.game.facts, decision: this.game.decision, events: events.slice(from),
       pursuit: pursuit && { side: pursuit.side, startTick: pursuit.startTick, endTick: pursuit.endTick, captured: [...pursuit.captured] },
-      squads: squads.map(({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor, abilities, volleys, numbers }) =>
+      squads: squads.filter(({ side }) => this.started || side === 'shu').map(({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor, abilities, volleys, numbers }) =>
         ({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor, abilities, volleys, numbers: { ...numbers } })),
     } }))
   }
@@ -516,7 +516,7 @@ export class BattleController {
       )))
       return [side, corners]
     }))
-    if (!this.game.tick && (this.initialGap?.width !== this.stage.host.clientWidth || this.initialGap?.height !== this.stage.host.clientHeight)) {
+    if (this.started && !this.game.tick && (this.initialGap?.width !== this.stage.host.clientWidth || this.initialGap?.height !== this.stage.host.clientHeight)) {
       this.initialGap = { ...this.army.standoff(this.game), width: this.stage.host.clientWidth, height: this.stage.host.clientHeight }
     }
     window.dispatchEvent(new CustomEvent('sanguo:battle-layout', { detail: {
@@ -585,7 +585,7 @@ export class BattleController {
       this.pointTo(this.resolvePoint(x, y, !!this.drag?.moved))
     }
     if (!this.selected && this.hint && now >= this.hintUntil) this.hint = ''
-    this.army.update(this.game, frameTime || BATTLE_STEP, this.visualTime)
+    this.army.update(this.game, frameTime || BATTLE_STEP, this.visualTime, this.started)
     if (this.hoverGround) this.updateHover()
     this.effects.update(this.game, frameTime, this.carry / BATTLE_STEP)
     this.positionPlates()

@@ -96,6 +96,11 @@ const arms = {
   lightCavalry: { damage: 46, interval: 1.84, range: 2.62, speed: 2.1 },
   spearCavalry: { damage: 44, interval: 1.91, range: 2.85, speed: 1.9 },
 } satisfies Record<Arm, { damage: number; interval: number; range: number; speed: number }>
+export { arms as ARM_STATS }
+
+export function initialSquadMorale(side: Side, friendlyMorale = 100) {
+  return side === 'shu' ? friendlyMorale : 100
+}
 
 export type Officer = {
   id: string
@@ -194,7 +199,7 @@ export function formationIntents(formation: Formation, officers: readonly Office
 }
 
 export type BattleAdvisor = { id: string; name: string; strategy: number }
-export type BattleSetup = { officers: readonly Officer[]; city: string; enemyName: string; morale: number; advisor: BattleAdvisor }
+export type BattleSetup = { officers: readonly Officer[]; city: string; enemyName: string; morale: number; advisor: BattleAdvisor; capEnemyFrontline?: boolean }
 export type OpeningRoute = { unitId: string; kind: TacticalIntent['kind']; points: Point[] }
 type March = { start: Point; target: Point; tick: number; ticks: number; secret?: EdgeLane }
 type Flank = { targetId: string; wing: number; turned: boolean }
@@ -370,11 +375,13 @@ export class ThreeLaneBattle {
   private arrows: Arrow[] = []
   private readonly fielded = new Set<Side>()
   private readonly ambushAt: number
+  private readonly capEnemyFrontline: boolean
   private readonly manualOrders = new Set<Lane>()
   private readonly turningPoints: BattleTurn[] = []
 
   constructor(seed = EXPEDITION_SEED, formation = DEFAULT_FORMATION, stamina: Readonly<Record<string, number>> = {}, setup?: BattleSetup) {
     this.seed = seed >>> 0
+    this.capEnemyFrontline = setup?.capEnemyFrontline ?? false
     const officers = setup?.officers ?? ROSTER
     const intentions = formation.tacticalIntents ? formationIntents(formation, officers) : undefined
     this.formation = { ...formation, starters: [...formation.starters], reserves: [...formation.reserves],
@@ -404,7 +411,7 @@ export class ThreeLaneBattle {
         z: waiting ? 0 : LANE_INFO[lane].z + offset,
         state: waiting ? (officer.side === 'shu' && condition < 100 ? 'resting' : 'reserve') : 'frontline',
         troops: officer.maxTroops,
-        morale: officer.side === 'shu' ? setup?.morale ?? 100 : 100,
+        morale: initialSquadMorale(officer.side, setup?.morale),
         stamina: condition,
         startStamina: condition,
         campStaminaGained: 0,
@@ -440,6 +447,7 @@ export class ThreeLaneBattle {
 
   get elapsed() { return this.battleTicks / 60 }
   get managed() { return this.formation.rules === 'manager' }
+  get enemyFrontlineLimit() { return this.capEnemyFrontline ? RULES.frontlineLimit : undefined }
   get takingOrders() { return !this.winner && !this.pursuit }
   sideName(side: Side) { return side === 'shu' ? '蜀' : this.enemyName }
   canCast(spell: Spell) {
@@ -1362,11 +1370,17 @@ export class ThreeLaneBattle {
     }
   }
 
+  private enemyFrontlineSeatOpen() {
+    const limit = this.enemyFrontlineLimit
+    return limit === undefined || this.squads.filter((unit) => unit.side === 'wei' && onField(unit)).length < limit
+  }
+
   private updateAmbush() {
     const rider = this.squads.find((s) => s.ambush && s.state === 'reserve')
     if (!rider || this.elapsed < this.ambushAt) return
     const at = campGate('wei')
     if (!this.ambush) {
+      if (!this.enemyFrontlineSeatOpen()) return
       const lane = LANES.reduce((weakest, candidate) =>
         this.laneAdvantage(candidate) < this.laneAdvantage(weakest) ? candidate : weakest,
       )
@@ -1375,6 +1389,10 @@ export class ThreeLaneBattle {
       this.report('敌营急报 · ' + rider.name + '奇兵将袭' + LANE_INFO[lane].label)
     } else if (this.tick === this.ambush.endTick) {
       const { lane } = this.ambush
+      if (!this.enemyFrontlineSeatOpen()) {
+        this.ambush = null
+        return
+      }
       this.events.push({ kind: 'enemy-strike', lane, at })
       this.beginMarch(rider, lane)
     }
@@ -1425,7 +1443,9 @@ export class ThreeLaneBattle {
         }
         case 'reserve':
           s.morale = Math.min(100, s.morale + RULES.stamina.campMoralePerSecond * dt)
-          if (s.reinforcementAt !== undefined && this.elapsed >= s.reinforcementAt) this.beginMarch(s, s.lane, s.offset)
+          if (s.reinforcementAt !== undefined && this.elapsed >= s.reinforcementAt && (s.side !== 'wei' || this.enemyFrontlineSeatOpen())) {
+            this.beginMarch(s, s.lane, s.offset)
+          }
           break
       }
     }

@@ -4,6 +4,7 @@ main.camp-shell {
   --camp-ink: #191711;
   --camp-rim: #796343;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   width: 100%;
   min-height: 520px;
@@ -12,7 +13,7 @@ main.camp-shell {
   max-width: none;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  overflow: auto;
   color: #ecddba;
   background: radial-gradient(ellipse at 36% 45%, #433626 0%, #201d15 68%, #181611 100%);
   font-family: var(--camp-serif);
@@ -105,11 +106,14 @@ main.camp-shell {
 .camp-body {
   display: grid;
   grid-template-columns: minmax(0, 62fr) minmax(0, 35fr);
+  grid-template-rows: auto minmax(230px, 1fr);
+  grid-template-areas: 'board intelligence' 'board roster';
   min-height: 0;
-  gap: clamp(12px, 1.7vw, 30px);
+  gap: 13px clamp(12px, 1.7vw, 30px);
   padding: 16px clamp(15px, 1.95vw, 34px) 14px;
 }
 .camp-board {
+  grid-area: board;
   display: grid;
   grid-template-rows: minmax(0, 1fr) clamp(116px, 18.1vh, 158px) 22px;
   gap: 10px;
@@ -159,23 +163,6 @@ main.camp-shell {
 .camp-lane + .camp-lane { border-top: 1px solid #5d472855; }
 .camp-lane[data-lane="mid"] { background: linear-gradient(90deg, #c2a7783c, transparent 45%, #996c3a22); }
 .camp-terrain { max-width: 20%; font: 800 clamp(14px, 1.48vw, 22px)/1.2 var(--camp-serif); letter-spacing: .035em; color: #231b0e; text-shadow: 0 1px #ead7b0; }
-.camp-scout {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  gap: 2px;
-  min-width: 76px;
-  max-width: 106px;
-  padding: 4px 6px;
-  text-align: right;
-  border-right: 2px solid #8d6338;
-  background: linear-gradient(270deg, #d3b582de, #ecd8ad19);
-  color: #372714;
-  font-size: 11px;
-}
-.camp-scout small { font-size: 10px; color: #634824; }
-.camp-scout b { font-size: 13px; }
-
 .camp-arrows { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .camp-arrow path, .camp-guard-rail { fill: none; }
 .camp-arrow-rim, .camp-arrow-ink { stroke-linecap: round; }
@@ -349,7 +336,7 @@ main.camp-shell {
 .camp-shell .camp-good { color: #b0ce83; }
 .camp-shell .camp-warn { color: #ed937a; }
 
-.camp-roster { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 7px; padding: 27px 10px 7px; }
+.camp-roster { grid-area: roster; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 7px; padding: 27px 10px 7px; }
 .camp-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .camp-tabs button {
   border: 1px solid #7a6443;
@@ -377,6 +364,8 @@ main.camp-shell {
   grid-auto-rows: clamp(50px, 8.48vh, 74px);
   align-content: start;
   gap: 6px;
+  overflow-y: auto;
+  padding: 2px;
 }
 .camp-member {
   display: grid;
@@ -451,17 +440,16 @@ main.camp-shell {
   main.camp-shell { height: auto; min-height: 100vh; overflow: visible; }
   .camp-header { display: flex; flex-wrap: wrap; }
   .camp-title { flex: 1 0 100%; }
-  .camp-body { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .camp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: 'intelligence' 'board' 'roster'; gap: 20px; }
   .camp-board { grid-template-rows: minmax(330px, 54vh) 123px 22px; }
   .camp-roster { min-height: 480px; }
 }
 @media (max-width: 530px) {
   .camp-header { padding-inline: 13px; }
   .camp-title p { font-size: 12px; }
+  .camp-accounts, .camp-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
   .camp-body { padding-inline: 9px; }
   .camp-terrain { font-size: 11px; max-width: 77px; }
-  .camp-scout { min-width: 0; max-width: 53px; }
-  .camp-scout b, .camp-scout span { font-size: 9px; }
   .camp-starter { min-width: 84px; width: 84px; }
   .camp-starter .camp-face { width: 31px; }
   .camp-starter-info { padding-inline: 4px; }
@@ -473,7 +461,7 @@ main.camp-shell {
   .camp-totals span + span { padding-left: 4px; }
 }
 
-.camp-board-managed { grid-template-rows: minmax(225px, 1fr) auto clamp(106px, 16vh, 134px) 20px; }
+.camp-board-managed { grid-template-rows: minmax(225px, 1fr) clamp(106px, 16vh, 134px) 20px; }
 .camp-officer-detail {
   display: flex;
   flex-wrap: wrap;
@@ -488,41 +476,13 @@ main.camp-shell {
 .camp-officer-detail strong, .camp-officer-detail b { color: #ffe0a3; }
 .camp-officer-detail label { white-space: nowrap; }
 .camp-officer-detail select { background: #3a2c1d; border: 1px solid #8a7047; border-radius: 2px; }
-.camp-forecast {
-  position: relative;
-  z-index: 2;
-  padding: 7px 10px;
-  border: 1px solid #846d49;
-  background: #241e16;
-  color: #e4cda7;
-  font: 12px/1.35 system-ui, sans-serif;
-}
-.camp-forecast header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; }
-.camp-forecast h2 { font: 700 17px/1.1 var(--camp-serif); color: #ffe0a3; }
-.camp-forecast header b, .camp-forecast header > strong { color: #ffdf96; font-size: 14px; font-variant-numeric: tabular-nums; }
-.camp-forecast header small { font-size: 11px; }
-.camp-method { margin-left: auto; position: relative; }
-.camp-method summary { cursor: pointer; color: #e8c582; }
-.camp-method > div { position: absolute; z-index: 5; right: 0; bottom: 1.6em; width: min(360px, 75vw); padding: 11px; border: 1px solid #a08552; background: #262017; box-shadow: 0 4px 15px #0009; }
-.camp-method p + p { margin-top: 6px; }
-.camp-muster { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 3px; color: #d4bd97; }
-.camp-comparisons { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 4px 0; background: #30271b; border-block: 1px solid #6c5637; }
-.camp-comparisons > div { padding: 3px 4px; text-align: center; }
-.camp-comparisons > div + div { border-left: 1px solid #6c5637; }
-.camp-comparisons dt { color: #d7bb8b; }
-.camp-comparisons dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.camp-matchups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 10px; list-style: none; margin: 0; padding: 0; }
-.camp-matchups li { display: grid; align-content: start; gap: 1px; }
-.camp-matchups b { color: #e7c78c; }
-.camp-matchups [data-advantage="优势"] b { color: #bbd594; }
-.camp-matchups [data-advantage="劣势"] b { color: #efa88c; }
-.camp-matchups li span { color: #cebd9f; font-size: 11px; }
-@media (min-width: 861px) and (max-height: 650px) {
-  main.camp-shell:has(.camp-board-managed) { height: auto; min-height: 100dvh; overflow: visible; }
-  .camp-board-managed { grid-template-rows: minmax(240px, 1fr) auto 106px 20px; }
+@media (min-width: 861px) and (max-height: 680px) {
+  main.camp-shell { height: auto; min-height: 100dvh; overflow: visible; }
+  .camp-body { grid-template-rows: auto minmax(230px, 1fr); }
+  .camp-board { align-self: start; height: max(432px, calc(100dvh - 118px)); }
 }
 @media (max-width: 860px) {
-  .camp-board-managed { grid-template-rows: minmax(330px, 50vh) auto 123px 22px; }
+  .camp-board-managed { grid-template-rows: minmax(330px, 50vh) 123px 22px; }
 }
 
 .battle-training { max-width: 930px; margin: 0 auto; padding: 26px 18px; }
@@ -568,7 +528,7 @@ main.camp-shell {
 .camp-board-managed .camp-starter .camp-face { width: clamp(43px, 4.2vw, 58px); }
 .camp-board-managed .camp-starter { min-height: 52px; }
 @media (min-width: 861px) and (max-height: 760px) {
-  .camp-board-managed { gap: 8px; grid-template-rows: minmax(225px, 1fr) auto 108px 20px; }
+  .camp-board-managed { gap: 8px; grid-template-rows: minmax(225px, 1fr) 108px 20px; }
   .camp-board-managed .camp-starter .camp-face { width: 46px; }
   .camp-board-managed .camp-starter-info { gap: 1px; padding-block: 3px; }
   .camp-board-managed .camp-starter-info strong { font-size: 18px; }
@@ -576,22 +536,6 @@ main.camp-shell {
   .camp-board-managed .camp-starter-info small { font-size: 10px; line-height: 1.1; }
 }
 
-.camp-forecast { --team-shu: #a7d4bb; --team-wei: #eda988; }
-.camp-forecast [data-side="shu"], .camp-forecast [data-power="shu"] { color: var(--team-shu); }
-.camp-forecast [data-side="wei"], .camp-forecast [data-power="wei"] { color: var(--team-wei); }
-.camp-muster i { display: inline-block; width: 7px; height: 7px; margin-right: 5px; background: currentColor; }
-.camp-muster [data-side="wei"] i { transform: rotate(45deg); }
-.camp-comparison-bars, .camp-comparison-values { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
-.camp-comparison-bars { padding-top: 2px; }
-.camp-comparison-bars span { display: flex; height: 6px; margin: 0; background: #584937; }
-.camp-comparison-bars span:first-child { justify-content: flex-end; }
-.camp-comparison-bars i { display: block; background: currentColor; }
-.camp-comparison-bars [data-side="wei"] i { background: repeating-linear-gradient(105deg, currentColor 0 4px, #ba785f 4px 6px); }
-.camp-comparison-values b { font-size: 11px; }
-.camp-matchups b { display: inline-flex; gap: 4px; align-items: center; margin-left: 3px; }
-.camp-matchups b i { width: 8px; height: 8px; display: inline-block; background: currentColor; transform: rotate(45deg) scale(.78); }
-.camp-matchups [data-advantage="优势"] b i { transform: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.camp-matchups [data-advantage="劣势"] b i { transform: none; clip-path: polygon(0 0, 100% 0, 50% 100%); }
 .camp-disposition { outline: 1px solid #795c37; padding-inline: 4px; }
 .camp-board-managed .camp-starter[data-crowded="true"] { width: min(15%, 102px); min-height: 48px; }
 .camp-board-managed .camp-starter[data-crowded="true"] .camp-face { width: clamp(24px, 2.8vw, 40px); }

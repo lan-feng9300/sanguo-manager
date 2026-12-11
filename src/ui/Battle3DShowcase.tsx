@@ -45,7 +45,7 @@ function PortraitArt({ name, src, fallback }: { name: string; src?: string; fall
   ) : <span className="b3-art-crest" aria-hidden="true">{name[0]}</span>
 }
 
-function Strength({ game }: { game?: ThreeLaneBattle }) {
+function Strength({ game, revealEnemy }: { game?: ThreeLaneBattle; revealEnemy: boolean }) {
   const pursuit = game?.winner ? null : game?.pursuit
   const warning = game?.takingOrders && game.ambush && game.tick < game.ambush.endTick ? game.ambush : null
   const forces = game && { shu: game.forceBalance('shu'), wei: game.forceBalance('wei') }
@@ -71,14 +71,17 @@ function Strength({ game }: { game?: ThreeLaneBattle }) {
           {(['shu', 'wei'] as const).map((side) => {
             const full = game?.initialStrength[side] ?? TOTAL_STRENGTH[side]
             const troops = forces?.[side].troops ?? full
-            const count = forces?.[side].fieldCount
+            const count = side === 'shu' || revealEnemy ? forces?.[side].fieldCount : undefined
+            const limit = side === 'shu' ? THREE_LANE_RULES.frontlineLimit : game?.enemyFrontlineLimit
+            const fielded = count === undefined ? '' : '在阵 ' + (limit === undefined ? count : `${count}/${limit}`) + ' 队'
+            const strength = '总余兵 ' + troops + (fielded ? '，' + fielded : '')
             return (
               <div key={side} className={'b3-tug-half ' + side}
                 role="meter" aria-label={(game?.sideName(side) ?? (side === 'shu' ? '蜀' : '魏')) + '军兵力'} aria-valuemin={0} aria-valuemax={full} aria-valuenow={troops}
-                aria-valuetext={'总余兵 ' + troops + '，在阵 ' + (count ?? '—') + ' 队'}
+                aria-valuetext={strength}
                 title={'总余兵 ' + troops.toLocaleString() + ' / 开战 ' + full.toLocaleString() + '（含后营）'}>
                 <i style={{ width: pct(full ? troops / full * 100 : 0) }} />
-                <span>余兵 {troops.toLocaleString()} · 在阵 {count ?? '—'} 队</span>
+                <span>余兵 {troops.toLocaleString()}{fielded && ' · ' + fielded}</span>
               </div>
             )
           })}
@@ -97,7 +100,7 @@ function Strength({ game }: { game?: ThreeLaneBattle }) {
         {pursuit && game && <p className="b3-pursuit-status" role="timer" data-pursuer={pursuit.side}>
           {pursuit.side === 'shu' ? '胜局已定，追击争取俘将' : '我军退败，' + game.enemyName + '军正在追击'} · 剩余 {Math.ceil((pursuit.endTick - game.tick) * BATTLE_STEP)} 秒
         </p>}
-        <div className="b3-advantages" aria-label="三路战线优势">
+        {revealEnemy && <div className="b3-advantages" aria-label="三路战线优势">
           {LANES.map((lane) => {
             const situation = game?.laneSituation(lane)
             const score = (situation?.advantage ?? 0.5) * 100
@@ -114,7 +117,7 @@ function Strength({ game }: { game?: ThreeLaneBattle }) {
               </div>
             )
           })}
-        </div>
+        </div>}
       </div>
       {signals.map(({ fact, actors }) => <p key={fact.time + '/' + fact.kind + '/' + fact.actor + '/' + fact.target}
         className="b3-field-fact" data-field-signal={fact.kind} data-signal-actor={fact.actor} data-signal-actors={actors.join(' ')}>
@@ -205,11 +208,12 @@ function UnitPlate({ squad, fallback, active, aimingSpell, aimed, open, call, se
   )
 }
 
-export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplete, onExit }: {
+export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplete, onExit, onReplay }: {
   initialBattle?: ThreeLaneBattle
   autoOpening?: boolean
   onComplete?: () => void
   onExit?: () => void
+  onReplay?: () => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const controller = useRef<BattleController | null>(null)
@@ -283,6 +287,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
   }
 
   const phase = !ctrl?.started ? (ctrl && autoOpening ? 'opening' : 'ready') : game?.winner ? 'finished' : game?.pursuit ? 'pursuit' : 'battle'
+  const revealEnemy = !initialBattle || !!ctrl?.started
   const eye = ctrl?.eye
   const eyeOfficer = game?.unit(eye?.unitId)
   const eyePortrait = eyeOfficer ? officerPortrait(eyeOfficer.identity ?? eyeOfficer.id) : undefined
@@ -317,7 +322,8 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
       </div>
 
       <div className="b3-plates">
-        {game?.squads.filter((s) => holdsLine(s) || s.state === 'raiding' || s.state === 'marching' || s.state === 'retreating' || s.state === 'routed').map((s) => (
+        {game?.squads.filter((s) => (s.side === 'shu' || revealEnemy) &&
+          (holdsLine(s) || s.state === 'raiding' || s.state === 'marching' || s.state === 'retreating' || s.state === 'routed')).map((s) => (
           <UnitPlate key={s.id} squad={s} active={active} aimingSpell={selection?.kind === 'spell'} fallback={fallbackArt(pictorial.current, s)}
             call={ctrl?.calls.find((c) => c.unitId === s.id)}
             aimed={s.id === ctrl?.targetId} open={s.id === openUnit && active}
@@ -356,7 +362,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
             </div>
           </details>}
         </div>
-        <Strength game={game} />
+        <Strength game={game ?? initialBattle} revealEnemy={revealEnemy} />
         <div className="b3-speed" data-battle-hud role="group" aria-label="战斗倍速">
           {ctrl && !ctrl.started ? (
             autoOpening ? <span className="b3-opening" role="timer" data-opening-routes={game?.openingRoutes.length}>战前布阵 · {ctrl.openingRemaining.toFixed(1)} 秒</span>
@@ -377,12 +383,15 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
             <strong>{game.sideName(game.winner)}军得胜</strong>
             {game.decision && <BattleExplanation decision={game.decision} captures={game.pursuit?.captures} />}
           </div>
-          <button type="button" onClick={onComplete ?? reset}>{onComplete ? '战后论功' : '再演一局'}</button>
+          <div className="b3-result-actions">
+            <button type="button" onClick={onComplete ?? reset}>{onComplete ? '战后论功' : '再演一局'}</button>
+            {onReplay && <button type="button" onClick={onReplay}>再选对手</button>}
+          </div>
         </section>
       )}
       {ctrl?.hint && <div className="b3-hint" role="status">{ctrl.hint}</div>}
       <ol className="b3-reports" aria-label="实时军情" aria-live="polite" aria-relevant="additions">
-        {game?.reports.slice(-3).map((report) => (
+        {revealEnemy && game?.reports.slice(-3).map((report) => (
           <li key={report.id}><time>[{clock(report.time)}]</time><span>{report.text}</span></li>
         ))}
       </ol>

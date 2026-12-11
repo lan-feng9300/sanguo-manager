@@ -136,17 +136,16 @@ export function Intel({
             <strong>{c.soldiers.toLocaleString()}</strong>
           </div>
           <div>
-            <small>守城主将</small>
+            <small>城池主将</small>
             <strong>{c.commander}</strong>
           </div>
         </div>
         <h4>
-          <Icon name="target" size={15} /> {own ? '城防部署' : '出征悬赏'}
+          <Icon name="target" size={15} /> {own ? '城防部署' : '守军情报'}
         </h4>
         <p>
           <Icon name="flag" size={15} />
-          {own ? '本城驻军听候调遣' : '生擒敌将'}{' '}
-          <b>{own ? c.name : c.commander}</b>
+          {own ? '本城驻军听候调遣' : '守军名册与军力详见大帐'}
         </p>
         <p>
           <Icon name="bolt" size={15} />

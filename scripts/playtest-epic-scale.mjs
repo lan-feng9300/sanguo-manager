@@ -73,6 +73,14 @@ try {
   await drum.waitFor()
   await page.waitForFunction(() => window.sanguoPlaytest.metrics().measuredPlateFrames > 3)
   report.desk = await measureCommanderDesk(page)
+  assert.equal((await frame()).tick, 0)
+  assert.equal(await page.locator('.b3-unit.wei, .b3-advantages').count(), 0)
+  assert.ok((await frame()).squads.every(({ side }) => side === 'shu'))
+  assert.equal(await page.getByRole('button', { name: /暂停/ }).count(), 0)
+  drumAt = await page.evaluate(() => performance.now())
+  await drum.click()
+  await page.locator('.b3-unit.wei').first().waitFor()
+  await page.waitForFunction(() => Number.isFinite(window.sanguoPlaytest.metrics().initialGap?.fraction))
   const initial = await metrics()
   report.gap = initial.initialGap
   assert.ok(report.gap.fraction >= 0.4 && report.gap.fraction <= 0.45, '以最靠近中线的小兵投影边缘测量中央空地')
@@ -94,11 +102,7 @@ try {
     if (unit.smallBadge) assert.equal(unit.portraitPx, 0)
     if (unit.tier === 'bronze') assert.ok(Math.abs(unit.portraitPx / full - 0.8) < 0.005)
   }
-  assert.equal((await frame()).tick, 0)
   await page.screenshot({ path: path('sanguo-epic-standoff.png'), fullPage: true })
-  assert.equal(await page.getByRole('button', { name: /暂停/ }).count(), 0)
-  drumAt = await page.evaluate(() => performance.now())
-  await drum.click()
 
   // Check the small officer's independent recall hit target under an actual mouse.
   const youth = plate('chen-dao'), gong = youth.getByRole('button', { name: '鸣金撤防 陈到' })

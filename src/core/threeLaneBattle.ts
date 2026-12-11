@@ -1,4 +1,5 @@
-import { decisiveTurns, timeDecision, type BattleDecision, type BattleTurn, type ForceBalance, type PursuitCapture } from './battleDecision'
+import { FLAG, GATE, ORDERS as OBJECTIVE_ORDERS, POINT, SCALES, SIDES, compareCrossings, fixed, progressDecision, pushRate, type Crossing, type V3Power } from './battleEngineV3Rules'
+import { decisiveTurns, timeDecision, type BattleDecision, type BattleTurn, type ForceBalance, type GateStatus, type PursuitCapture } from './battleDecision'
 import { abilityFactor, officerBehavior, type Abilities, type Behavior } from './officerAbilities'
 import { fieldNumbers, type BattleStats, type Cover, type FieldFact, type FieldNumbers } from './battleStats'
 
@@ -18,6 +19,7 @@ export const INTENT_LABELS = { push: '正面强推', guard: '原地固守', supp
 export const EXPEDITION_SEED = 316
 
 export const BATTLE_STEP = 1 / 30
+const REACH_GATE = 1.7
 export const LANE_INFO = {
   top: { label: '左翼', terrain: '林地', z: -6.2 },
   mid: { label: '中军', terrain: '大道', z: 0 },
@@ -122,6 +124,10 @@ export type Officer = {
   identity?: string
   abilities?: Abilities
   behavior?: Behavior
+  openingOrder?: Stance
+  rearDeployment?: { post: 0 | 1; allyId: string }
+  defenderSlot?: string
+  ironWall?: boolean
 }
 
 export function officerTier(officer: Pick<Officer, 'stars' | 'potentialStars' | 'age'>) {
@@ -160,9 +166,11 @@ const openingSkillAt: Readonly<Record<string, number>> = {
 export type Formation = {
   starters: readonly string[]
   reserves: readonly string[]
+  rearTargets?: readonly [Lane, Lane]
   lanes?: readonly Lane[]
   advisor?: string
   tacticalIntents?: Readonly<Record<string, TacticalIntent>>
+  relief?: { seat: number; lane: Lane }
   rules?: 'manager'
 }
 export const DEFAULT_FORMATION: Formation = { starters: starters.map((s) => s.id), reserves: reserves.map((s) => s.id) }
@@ -192,16 +200,20 @@ export function formationIntents(formation: Formation, officers: readonly Office
     const officer = officers.find((s) => s.id === id)
     if (!officer) continue
     const intent = parseTacticalIntent(formation.tacticalIntents?.[id], formation.lanes?.[index] ?? starters[index]?.lane ?? officer.lane, officer)
-    parsed[id] = intent.kind === 'raid' && hasRaid ? { kind: 'push' } : intent
+    parsed[id] = !formation.rules && intent.kind === 'raid' && hasRaid ? { kind: 'push' } : intent
     if (intent.kind === 'raid') hasRaid = true
   }
   return parsed
 }
 
 export type BattleAdvisor = { id: string; name: string; strategy: number }
-export type BattleSetup = { officers: readonly Officer[]; city: string; enemyName: string; morale: number; advisor: BattleAdvisor; capEnemyFrontline?: boolean }
+export type BattleSetup = {
+  officers: readonly Officer[]; city: string; enemyName: string; morale: number; advisor: BattleAdvisor
+  capEnemyFrontline?: boolean
+  objective?: { scale: keyof typeof SCALES; defender: Side; castleDefense?: number }
+}
 export type OpeningRoute = { unitId: string; kind: TacticalIntent['kind']; points: Point[] }
-type March = { start: Point; target: Point; tick: number; ticks: number; secret?: EdgeLane }
+type March = { start: Point; target: Point; tick: number; ticks: number; secret?: EdgeLane; from?: Lane }
 type Flank = { targetId: string; wing: number; turned: boolean }
 type Raid = { startTick: number; points: Point[]; entry: EdgeLane; targetId?: string }
 type Pursuit = { side: Side; startTick: number; endTick: number; sealed: boolean; readonly captured: string[]; captures: PursuitCapture[]; attackers: Squad[]; riders: Squad[] }
@@ -226,9 +238,11 @@ export type Squad = Officer & Point & {
   raidUntil: number
   dangerUntil?: number
   casualty?: 'injured' | 'captured'
+  hasRouted?: boolean
   deployed: boolean
   damageDealt: number
   flankHits: number
+  rearTask?: { post: 0 | 1; allyId?: string; phase: 'waiting' | 'moving' | 'joined' | 'aiming' | 'escorting'; eta: number; effectRecorded?: boolean }
   holdingFor?: string
   startStamina: number
   numbers: FieldNumbers
@@ -238,9 +252,12 @@ export type Squad = Officer & Point & {
   raid?: Raid
   tacticalIntent?: TacticalIntent
   supported?: true
+  assignedLane?: Lane
 }
 
 export type ReserveSeat = { unitId: string | null; sentId: string | null }
+export type RearThreat = { rear: Squad; foe: Squad; urgent: boolean }
+export type CavalryFlank = { rider: Squad; target: Squad; approach: Point }
 export type SpellZone = { id: number; spell: Spell; point: Point; tick: number; activeTick: number; endTick: number }
 export type BattleReport = { id: number; time: number; text: string }
 type UnitCue = 'march' | 'rally' | 'withdraw' | 'rout' | 'shield' | 'roar' | 'turn' | 'danger'
@@ -255,18 +272,28 @@ export function signatureName(skill: SignatureKind, id: string) {
   if (skill === 'command' && id !== 'cao-cao') return '整军振旅'
   return { roar: '当阳断喝', volley: '百步穿杨', shield: '铁壁死守', glaive: '青龙偃月', command: '魏武军令' }[skill]
 }
+export type RearEvent = { kind: 'rear-task'; action: 'assign' | 'arrive' | 'effect' | 'release'; time: number;
+  unitId: string; side: Side; allyId: string; lane: Lane; at: Point; targetId?: string; damage?: number; reason?: 'departed' | 'battle-end' }
 export type BattleEvent =
+  | RearEvent
   | SignatureEvent
   | { kind: UnitCue; side: Side; unitId: string; at: Point }
-  | { kind: 'volley'; side: Side; unitId: string; from: Point; to: Point; flight: number; gold: boolean; arrowCount: number }
+  | { kind: 'volley'; side: Side; unitId: string; targetId: string; allyId?: string; round: number; from: Point; to: Point; flight: number; gold: boolean; arrowCount: number }
   | (Impact & { kind: 'clash'; ranged: boolean })
-  | (Impact & { kind: 'charge' | 'flank' })
+  | (Impact & { kind: 'charge' })
+  | (Impact & { kind: 'flank'; time: number; from: Lane; to: Lane; moraleBefore: number; moraleAfter: number; targetAt: Point })
+  | { kind: 'relieve'; unitId: string; outgoingId?: string; lane: Lane }
   | { kind: 'pursuit' | 'seal' | 'victory'; side: Side; at: Point }
   | { kind: 'capture'; side: Side; at: Point; unitId: string; method: 'fire' | 'cavalry' }
   | { kind: 'enemy-warning' | 'enemy-strike'; lane: Lane; at: Point }
   | { kind: 'raid-start'; unitId: string; side: Side; at: Point; lane: EdgeLane; reserve: boolean }
   | (Impact & { kind: 'raid-impact' | 'support'; lane: Lane })
   | { kind: 'cast' | 'activate'; zone: SpellZone }
+  | { kind: 'objective'; phase: 'gate' | 'abandoned' | 'flag'; side: Side; lane: Lane; time: number; progress: number; holders: string[] }
+  | { kind: 'transfer'; side: Side; unitId: string; from: Lane; to: Lane; time: number; arrivesAt: number }
+  | { kind: 'open-lane'; side: Side; unitId: string; from: Lane; to?: Lane; time: number;
+    action: 'advance' | 'hold' | 'flank' | 'relief'; reason: 'gate' | 'order' | 'cover' | 'pressure' | 'relief' | 'clear';
+    gateSeconds: number; travelSeconds?: number }
 
 type Arrow = {
   source: Squad
@@ -278,7 +305,7 @@ type Arrow = {
   damage: number
   round?: ShotRound
 }
-type ShotRound = { lane: Lane; cover?: Squad; disrupted: boolean; credited: boolean }
+type ShotRound = { task?: Squad['rearTask']; coverLane: Lane; lane: Lane; cover?: Squad; disrupted: boolean; credited: boolean }
 type ReliefPlan = { ok: true; incoming: Squad; outgoing?: Squad } | { ok: false; reason: 'unavailable' | 'capacity' | 'target' | 'secret' }
 
 const RULES = THREE_LANE_RULES
@@ -287,6 +314,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const boundX = (x: number) => clamp(x, field.minX, field.maxX)
 const point = ({ x, z }: Point): Point => ({ x, z })
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
+const rearContact = 3.5
 // Formations have width. The front ranks can lock shields even with different center lines.
 const contact = (a: Point, b: Point) => Math.hypot(a.x - b.x, (a.z - b.z) * 0.56)
 const ticks = (seconds: number) => Math.round(seconds / BATTLE_STEP)
@@ -354,6 +382,11 @@ export class ThreeLaneBattle {
   winner: Side | null = null
   endReason: 'pursuit' | 'time' | null = null
   decision?: BattleDecision
+  readonly objective?: NonNullable<BattleSetup['objective']>
+  private readonly progress = { top: 0, mid: 0, bot: 0 }
+  private reliefUsed = false
+  private lostAt?: number
+  private readonly previouslyHeld = new Set<Lane>()
   pursuit: Pursuit | null = null
   ambush: Ambush | null = null
   readonly formation: Formation
@@ -364,6 +397,8 @@ export class ThreeLaneBattle {
   readonly openingRoutes: OpeningRoute[]
   strategyDamage = 0
   strategyCasts = 0
+  strategyFogStops = 0
+  strategyChargeStops = 0
   readonly facts: FieldFact[] = []
   private readonly covers = new Map<string, Cover>()
   private readonly seenFacts = new Set<string>()
@@ -371,16 +406,21 @@ export class ThreeLaneBattle {
   tick = 0
   private battleTicks = 0
   private seed: number
+  private readonly battleSeed: number
   private serial = 0
   private arrows: Arrow[] = []
   private readonly fielded = new Set<Side>()
   private readonly ambushAt: number
   private readonly capEnemyFrontline: boolean
+  private readonly fireHitsReported = new Set<string>()
   private readonly manualOrders = new Set<Lane>()
   private readonly turningPoints: BattleTurn[] = []
+  private readonly rearEvents: RearEvent[] = []
+  private readonly laneChoices = new Map<string, string>()
 
   constructor(seed = EXPEDITION_SEED, formation = DEFAULT_FORMATION, stamina: Readonly<Record<string, number>> = {}, setup?: BattleSetup) {
-    this.seed = seed >>> 0
+    this.seed = this.battleSeed = seed >>> 0
+    this.objective = setup?.objective
     this.capEnemyFrontline = setup?.capEnemyFrontline ?? false
     const officers = setup?.officers ?? ROSTER
     const intentions = formation.tacticalIntents ? formationIntents(formation, officers) : undefined
@@ -435,10 +475,35 @@ export class ThreeLaneBattle {
         tacticalIntent: seat >= 0 ? intentions?.[officer.id] : undefined,
       }
     })
+    if (this.objective) for (const side of SIDES) {
+      const excess = this.squads.filter((unit) => unit.side === side && onField(unit)).slice(RULES.frontlineLimit)
+      for (const unit of excess) Object.assign(unit, {
+        state: 'reserve', deployed: false, reinforcementAt: 0, x: campGate(side).x, z: 0,
+      })
+    }
+    // Place both posts before resolving any order. A rear unit cannot be another rear unit's front.
+    const rearAssignments = new Map<Squad, string>()
+    for (const unit of this.squads) {
+      const seat = formation.starters.indexOf(unit.id)
+      let deployment = unit.rearDeployment
+      if (unit.side === 'shu' && formation.rearTargets && (seat === 3 || seat === 4)) {
+        const post = seat === 3 ? 0 : 1
+        deployment = { post, allyId: formation.starters[LANES.indexOf(formation.rearTargets[post])] }
+      }
+      if (!deployment || unit.state !== 'frontline') continue
+      const z = (LANE_INFO[deployment.post === 0 ? 'top' : 'bot'].z + LANE_INFO.mid.z) / 2
+      Object.assign(unit, { x: -direction(unit.side) * (field.gateX - 0.45), z, lane: laneAt(z),
+        offset: z - LANE_INFO[laneAt(z)].z, tacticalIntent: undefined })
+      unit.rearTask = { post: deployment.post, phase: 'waiting', eta: 0 }
+      rearAssignments.set(unit, deployment.allyId)
+    }
+    for (const [unit, allyId] of rearAssignments) this.assignRear(unit.id, allyId)
     this.seats = formation.reserves.map((unitId) => ({ unitId, sentId: null }))
     this.ambushAt = RULES.ambush.earliest + this.random() * (RULES.ambush.latest - RULES.ambush.earliest - 0.05)
     this.initialStrength = { shu: this.strength('shu'), wei: this.strength('wei') }
-    if (intentions) {
+    if (this.objective) {
+      for (const lane of LANES) this.orders[lane] = 'push'
+    } else if (intentions) {
       for (const lane of LANES) this.orders[lane] = this.squads.some((s) => s.side === 'shu' && s.lane === lane && s.tacticalIntent?.kind === 'guard') ? 'guard' : 'push'
     }
     this.openingRoutes = this.squads.filter((s) => !!s.tacticalIntent).map((s) => this.openingRoute(s))
@@ -447,12 +512,16 @@ export class ThreeLaneBattle {
 
   get elapsed() { return this.battleTicks / 60 }
   get managed() { return this.formation.rules === 'manager' }
-  get enemyFrontlineLimit() { return this.capEnemyFrontline ? RULES.frontlineLimit : undefined }
+  get enemyFrontlineLimit() { return this.capEnemyFrontline || this.objective ? RULES.frontlineLimit : undefined }
   get takingOrders() { return !this.winner && !this.pursuit }
   sideName(side: Side) { return side === 'shu' ? '蜀' : this.enemyName }
   canCast(spell: Spell) {
     return !this.winner && (!this.pursuit || (this.pursuit.side === 'shu' && spell === 'fire')) &&
       this.strategy >= RULES.strategy[spell].cost
+  }
+
+  spellDuration(spell: Spell) {
+    return this.objective ? spell === 'fire' ? 4 : 5 : RULES.strategy[spell].duration
   }
 
   private random(id?: string) {
@@ -471,9 +540,9 @@ export class ThreeLaneBattle {
   }
 
   private count(s: Squad, field: keyof FieldNumbers, amount = 1, lane = s.lane) {
-    s.numbers[field] += amount
+    s.numbers[field] = (s.numbers[field] ?? 0) + amount
     const numbers = s.laneNumbers[lane] ??= fieldNumbers()
-    numbers[field] += amount
+    numbers[field] = (numbers[field] ?? 0) + amount
   }
 
   private fact(kind: FieldFact['kind'], actor: Squad, text: string, target?: Squad, lane = actor.lane) {
@@ -488,11 +557,13 @@ export class ThreeLaneBattle {
     return {
       units: this.squads.map((s) => ({
         id: s.id, name: s.name, arm: s.arm, side: s.side, deployed: s.deployed, full: s.maxTroops,
-        survivors: survivingTroops(s), startStamina: s.startStamina,
+        survivors: survivingTroops(s), casualty: s.casualty, startStamina: s.startStamina,
         endStamina: s.deployed ? Math.max(0, Math.floor(Math.min(s.startStamina, s.stamina - s.campStaminaGained) + 1e-8)) : s.startStamina,
         numbers: { ...s.numbers }, lanes: Object.fromEntries(Object.entries(s.laneNumbers).map(([lane, n]) => [lane, { ...n }])),
       })),
+      ...(this.rearEvents.length && { rearOrders: this.rearEvents.map((event) => ({ ...event })) }),
       strategy: this.strategyDamage, covers: [...this.covers.values()].map((entry) => ({ ...entry })), facts: [...this.facts],
+      ...(this.objective && { fog: { missedShots: this.strategyFogStops, weakenedCharges: this.strategyChargeStops } }),
     }
   }
 
@@ -518,6 +589,9 @@ export class ThreeLaneBattle {
     if (!this.takingOrders || (this.orders[lane] === order && (!this.formation.tacticalIntents || this.manualOrders.has(lane)))) return
     this.manualOrders.add(lane)
     this.orders[lane] = order
+    if (this.objective && order !== 'guard') {
+      for (const s of this.squads) if (s.side === 'shu' && s.lane === lane) s.assignedLane = undefined
+    }
     const command = { guard: '就地固守', push: '稳步推进', attack: '擂鼓强攻' }
     this.report(LANE_INFO[lane].label + '奉令，' + command[order])
     if (this.managed && order === 'guard') {
@@ -525,6 +599,7 @@ export class ThreeLaneBattle {
         if (s.side !== 'shu' || s.lane !== lane || !s.flank) continue
         s.flank = undefined
         s.state = 'frontline'
+        if (this.objective) s.lane = laneAt(s.z)
         s.offset = s.z - LANE_INFO[s.lane].z
         this.fact('halt', s, s.name + '奉固守令停止追击，就地列阵', undefined, lane)
       }
@@ -558,6 +633,7 @@ export class ThreeLaneBattle {
     let transfer: Lane | undefined
     for (const s of this.squads) {
       if (s.lane !== lane || !onField(s)) continue
+      if (s.rearTask && s.rearTask.phase !== 'joined') continue
       occupied = true
       if (s.flank) {
         const target = this.unit(s.flank.targetId)
@@ -574,6 +650,43 @@ export class ThreeLaneBattle {
     return this.laneSituation(lane).advantage
   }
 
+  rearThreats(): RearThreat[] {
+    if (!this.managed || !this.takingOrders) return []
+    const threats: RearThreat[] = []
+    for (const rear of this.squads) {
+      if (rear.side !== 'shu' || rear.arm !== 'archer' || rear.state !== 'frontline') continue
+      let nearest: Squad | undefined
+      let gap = rearContact
+      for (const foe of this.squads) {
+        if (foe.side === rear.side || foe.lane !== rear.lane || foe.arm === 'archer' || foe.state !== 'frontline' ||
+            foe.troops <= 0 || foe.morale <= 0 || (!foe.fighting && !foe.moving)) continue
+        const reach = contact(foe, rear)
+        if (reach >= gap || this.screen(rear, foe, false)) continue
+        nearest = foe
+        gap = reach
+      }
+      if (nearest) threats.push({ rear, foe: nearest, urgent: rear.dangerUntil !== undefined })
+    }
+    return threats
+  }
+
+  cavalryFlanks(): CavalryFlank[] {
+    return this.fieldFlanks().filter(({ rider }) => isCavalry(rider.arm))
+  }
+
+  fieldFlanks(): CavalryFlank[] {
+    if (!this.managed || !this.takingOrders) return []
+    const routes: CavalryFlank[] = []
+    for (const rider of this.squads) {
+      if (!rider.flank || rider.raid || rider.morale <= 0 || rider.troops <= 0) continue
+      const target = this.unit(rider.flank.targetId)
+      if (target && onField(target) && target.lane !== rider.lane) {
+        routes.push({ rider, target, approach: rider.flank.turned ? point(target) : this.flankApproach(rider, target, rider.flank.wing) })
+      }
+    }
+    return routes
+  }
+
   reserveInSeat(index: number) {
     const seat = this.seats[index]
     if (!seat) return
@@ -586,6 +699,12 @@ export class ThreeLaneBattle {
   }
 
   get reliefWindow() {
+    if (this.objective) {
+      if (!this.takingOrders || this.lostAt === undefined || this.squads.some((s) => s.side === 'shu' && onField(s))) return
+      const ready = this.readyReserves()
+      if (ready.length) return { names: ready.map((s) => s.name), seconds: Math.max(0, Math.ceil(RULES.duration.limit - this.elapsed)) }
+      return
+    }
     if (!this.takingOrders || this.elapsed >= RULES.duration.earliest ||
         this.squads.some((s) => s.side === 'shu' && onField(s)) || !this.squads.some((s) => s.side === 'wei' && onField(s))) return
     const ready = this.readyReserves()
@@ -614,16 +733,20 @@ export class ThreeLaneBattle {
     const plan = this.reliefPlan(seatIndex, lane, replaceId, secret)
     if (!plan.ok) return plan
     const { incoming, outgoing } = plan
+    const threatened = this.managed && !secret && this.rearThreats().some(({ rear }) => rear.lane === lane)
     this.seats[seatIndex] = { unitId: outgoing?.id ?? null, sentId: incoming.id }
-    if (outgoing) this.recall(outgoing)
+    if (outgoing) {
+      this.recall(outgoing)
+    }
     this.beginMarch(incoming, lane, outgoing?.offset, secret)
+    if (threatened) this.events.push({ kind: 'relieve', unitId: incoming.id, outgoingId: outgoing?.lane === lane ? outgoing.id : undefined, lane })
     this.fillSeats()
     return plan
   }
 
   withdraw(id: string) {
     const s = this.unit(id)
-    if (!this.takingOrders || !s || s.side !== 'shu' || !targetable(s)) return false
+    if (!this.takingOrders || !s || s.side !== 'shu' || !(this.objective ? onField(s) : targetable(s))) return false
     this.recall(s)
     this.fillSeats()
     return true
@@ -631,8 +754,10 @@ export class ThreeLaneBattle {
 
   private recall(s: Squad) {
     s.state = 'retreating'
+    this.releaseRear(s)
     s.flank = undefined
     s.raid = undefined
+    s.march = undefined
     s.dangerUntil = undefined
     s.fighting = false
     s.moving = true
@@ -642,18 +767,28 @@ export class ThreeLaneBattle {
     this.report(s.name + LANE_INFO[s.lane].label + '鸣金，撤回大营')
   }
 
+  transfer(id: string, lane: Lane) {
+    const s = this.unit(id)
+    if (!this.objective || !this.takingOrders || !s || s.side !== 'shu' || s.state !== 'frontline' ||
+        s.rearTask || !adjacentLanes(s.lane).includes(lane)) return false
+    this.beginMarch(s, lane, undefined, undefined, point(s))
+    return true
+  }
+
   private fillSeats() {
     for (const seat of this.seats) {
       if (seat.sentId === null || seat.unitId) continue
       const waiting = this.squads.find((s) =>
-        s.side === 'shu' && s.deployed && (s.state === 'resting' || s.state === 'reserve' || s.state === 'retreating' || s.state === 'routed') &&
+        s.side === 'shu' && s.deployed && (!this.objective || !s.hasRouted) &&
+        (s.state === 'resting' || s.state === 'reserve' || s.state === 'retreating' || s.state === 'routed') &&
         !this.seats.some((other) => other.unitId === s.id),
       )
       if (waiting) seat.unitId = waiting.id
     }
   }
 
-  private beginMarch(s: Squad, lane: Lane, offset?: number, secret?: EdgeLane) {
+  private beginMarch(s: Squad, lane: Lane, offset?: number, secret?: EdgeLane, origin?: Point) {
+    const from = s.lane
     s.lane = lane
     const allies = this.squads.filter((v) => v.side === s.side && v.lane === lane && v !== s && onField(v))
     s.offset = offset ?? [0.25, -1.42, 1.45, -2.22, 2.18].find((o) => allies.every((v) => Math.abs(o - v.offset) >= 1.05)) ?? 0.25
@@ -661,16 +796,31 @@ export class ThreeLaneBattle {
     s.tacticalIntent = undefined
     s.deployed = true
     s.moving = true
-    const start = campGate(s.side)
+    s.fighting = false
+    const start = origin ?? campGate(s.side)
     const target = secret ? raidEntrance(secret) : this.reinforcementTarget(s)
     const terrain = terrainModifiers(lane, s.arm)
     const effort = clamp((distance(start, target) - 10) / 16 + (1 - terrain.speed) * 0.7, 0, 1)
-    const travel = RULES.march.min + (RULES.march.max - RULES.march.min) * effort
-    s.march = { start, target, tick: this.tick, ticks: ticks(travel), secret }
+    const travel = this.objective
+      ? this.objectiveMarchTime(s, lane)
+      : RULES.march.min + (RULES.march.max - RULES.march.min) * effort
+    s.march = { start, target, tick: this.tick, ticks: ticks(travel), secret, from: origin ? from : undefined }
     Object.assign(s, start)
     face(s, direction(s.side), 0)
     this.event('march', s)
-    this.report((s.side === 'wei' ? this.enemyName + '军' : '') + s.name + '出营，' + (secret ? '奔赴' + LANE_INFO[lane].label + '密道' : '驰援' + LANE_INFO[lane].label))
+    if (origin) this.events.push({ kind: 'transfer', side: s.side, unitId: s.id, from, to: lane,
+      time: this.elapsed, arrivesAt: (this.tick + s.march.ticks) * BATTLE_STEP })
+    this.report((s.side === 'wei' ? this.enemyName + '军' : '') + s.name + (origin ? '离开' + LANE_INFO[from].label : '出营') +
+      '，' + (secret ? '奔赴' + LANE_INFO[lane].label + '密道' : '驰援' + LANE_INFO[lane].label))
+    return s.march.ticks * BATTLE_STEP
+  }
+
+  private objectiveMarchTime(unit: Squad, lane: Lane) {
+    return (3.6 - (clamp(unit.abilities?.mobility ?? 70, 15, 100) - 15) / 85 * 1.2) / terrainModifiers(lane, unit.arm).speed
+  }
+
+  arrivalEstimate(unit: Squad, lane: Lane) {
+    return ticks(this.objectiveMarchTime(unit, lane)) * BATTLE_STEP
   }
 
   private reinforcementTarget(s: Squad): Point {
@@ -700,13 +850,14 @@ export class ThreeLaneBattle {
     const x = m.start.x + (m.target.x - m.start.x) * t
     // Leave through the open gate before fanning out to the destination lane.
     const turn = clamp((t - 0.12) / 0.88, 0, 1)
-    const z = m.target.z * turn * turn * (3 - 2 * turn)
+    const z = m.start.z + (m.target.z - m.start.z) * turn * turn * (3 - 2 * turn)
     face(s, x - s.x, z - s.z)
     s.x = x
     s.z = z
     if (t < 1) return
     s.march = undefined
     s.state = 'frontline'
+    s.assignedLane = m.from ? s.lane : undefined
     s.nextAttack = this.elapsed + 0.22
     s.chargeArmed = s.role === 'assassin' && s.stars >= 5 ? 'arrival' : null
     if (this.takingOrders) this.turningPoints.push({ kind: 'rally', time: this.elapsed, side: s.side, unitId: s.id, lane: s.lane,
@@ -723,6 +874,10 @@ export class ThreeLaneBattle {
       }
     }
     this.event('rally', s)
+    if (m.from) {
+      const foe = this.targetFor(s)
+      if (foe?.lane === s.lane) this.supportCue(s, foe)
+    }
     this.report(s.name + '抵达' + LANE_INFO[s.lane].label + '，生力军振奋士气')
   }
 
@@ -747,6 +902,7 @@ export class ThreeLaneBattle {
       }
       return this.orders[s.lane]
     }
+    if (this.objective) return s.openingOrder ?? 'push'
     return s.lane === 'bot' && this.elapsed >= 37 ? 'attack' : 'push'
   }
 
@@ -841,19 +997,114 @@ export class ThreeLaneBattle {
     if (s.supported) return
     s.supported = true
     this.events.push({ kind: 'support', ...this.impact(s, target), lane: target.lane })
+    if (this.managed) this.fact('support', s, s.name + '协防' + LANE_INFO[target.lane].label + '，牵制' + target.name, target, target.lane)
     this.report(s.name + (s.arm === 'archer' ? '斜射支援' : '提前斜插协防') + LANE_INFO[target.lane].label + '，锁定' + target.name)
   }
 
-  private range(s: Squad) {
+  attackRange(s: Squad) {
     return s.arm === 'archer' && !s.volleys && this.elapsed <= RULES.opening.approachSeconds
       ? RULES.opening.firstVolleyRange : arms[s.arm].range
   }
 
+  private rearEvent(s: Squad, allyId: string, action: RearEvent['action'], reason?: RearEvent['reason']) {
+    const ally = this.unit(allyId)
+    const event: RearEvent = { kind: 'rear-task', unitId: s.id, allyId, side: s.side, action, reason,
+      at: point(s), lane: laneAt(ally?.z ?? s.z), time: this.elapsed }
+    this.rearEvents.push(event)
+    this.events.push(event)
+    if (action === 'release' && reason !== 'battle-end')
+      this.report(s.name + (s.state === 'frontline' ? '结束对' + ally?.name + '的支援，就地待令' : '离阵，结束后援任务'))
+  }
+
+  assignRear(id: string, allyId: string) {
+    const s = this.unit(id), ally = this.unit(allyId)
+    if (!this.takingOrders || !s?.rearTask || s.state !== 'frontline' || !ally || ally.rearTask ||
+        ally.side !== s.side || !onField(ally) || ally.morale <= 0 || ally.troops <= 0) return false
+    if (s.rearTask.allyId === allyId) return true
+    s.rearTask = { post: s.rearTask.post, allyId, phase: 'moving', eta: 0 }
+    s.fighting = false
+    s.chargeArmed = null
+    this.rearEvent(s, allyId, 'assign')
+    this.moveRear(s, ally, this.rearFoe(s, ally), 0)
+    return true
+  }
+
+  private releaseRear(departing?: Squad) {
+    for (const s of this.squads) {
+      const task = s.rearTask
+      if (!task?.allyId || departing && s !== departing && task.allyId !== departing.id) continue
+      this.rearEvent(s, task.allyId, 'release', departing ? 'departed' : 'battle-end')
+      s.rearTask = { post: task.post, phase: 'waiting', eta: 0 }
+      s.fighting = s.moving = false
+    }
+    if (departing) departing.rearTask = undefined
+  }
+
+  private rearSpeed(s: Squad) {
+    return arms[s.arm].speed * 1.65 * terrainModifiers(laneAt(s.z), s.arm).speed *
+      abilityFactor(s.abilities?.mobility) * (this.elapsed < s.slowedUntil ? 0.44 : 1)
+  }
+
+  private rearRendezvous(s: Squad, ally: Squad): Point {
+    const lane = laneAt(ally.z)
+    return { x: boundX(ally.x - direction(s.side) * (s.arm === 'archer' ? 4 : 0.35)),
+      z: LANE_INFO[lane].z + (s.rearTask!.post === 0 ? -1.45 : 1.45) }
+  }
+
+  private rearFoe(s: Squad, ally: Squad) {
+    const lane = laneAt(ally.z)
+    return this.squads.filter((v) => v.side !== s.side && targetable(v) && laneAt(v.z) === lane)
+      .sort((a, b) => distance(ally, a) - distance(ally, b))[0]
+  }
+
+  private moveRear(s: Squad, ally: Squad | undefined, foe: Squad | undefined, dt: number, frontSpeed = 0) {
+    const task = s.rearTask!
+    s.moving = false
+    if (!ally) return
+    const bow = s.arm === 'archer'
+    const range = this.attackRange(s)
+    const destination = this.rearRendezvous(s, ally)
+    const speed = this.rearSpeed(s)
+    if (bow && foe && distance(s, foe) <= range) {
+      task.phase = 'aiming'
+      task.eta = 0
+    } else if (!bow && task.phase === 'joined' && s.lane === laneAt(ally.z) && distance(s, ally) < 5) {
+      this.marchFront(s, foe, frontSpeed, dt)
+    } else {
+      task.phase = 'moving'
+      if (bow && foe) {
+        const gap = distance(s, foe)
+        const ratio = Math.max(0, gap - range + 0.04) / Math.max(0.01, gap)
+        destination.x = s.x + (foe.x - s.x) * ratio
+        destination.z = s.z + (foe.z - s.z) * ratio
+      }
+      task.eta = distance(s, destination) / speed
+      const reached = moveToward(s, destination, speed * dt)
+      if (reached && !bow) {
+        task.phase = 'joined'
+        task.eta = 0
+        this.rearEvent(s, ally.id, 'arrive')
+      } else if (reached && bow && !foe) {
+        task.phase = 'escorting'
+        task.eta = 0
+      } else if (bow && foe && distance(s, foe) <= range) {
+        task.phase = 'aiming'
+        task.eta = 0
+      }
+    }
+    s.lane = laneAt(s.z)
+    s.offset = s.z - LANE_INFO[s.lane].z
+  }
+
   private targetFor(s: Squad) {
+    if (s.rearTask) {
+      const ally = this.unit(s.rearTask.allyId)
+      if (ally) return this.rearFoe(s, ally)
+    }
     const support = this.intendedSupport(s)
     if (s.arm === 'archer' && support) {
       const threat = (foe: Squad) => power(foe) * arms[foe.arm].damage / arms[foe.arm].interval * (foe.stars >= 7 ? 1.35 : 1)
-      const reachable = (foe: Squad) => Number(contact(s, foe) <= this.range(s))
+      const reachable = (foe: Squad) => Number(contact(s, foe) <= this.attackRange(s))
       const primary = this.squads.filter((foe) => foe.side !== s.side && foe.lane === support && targetable(foe))
         .sort((a, b) => reachable(b) - reachable(a) || threat(b) - threat(a))[0]
       if (primary) return primary
@@ -902,6 +1153,7 @@ export class ThreeLaneBattle {
     const sign = Math.sign(threat.x - archer.x) || direction(archer.side)
     return this.squads.find((ally) =>
       ally.side === archer.side && ally.arm !== 'archer' && ally.state === 'frontline' && ally.lane === archer.lane &&
+      (!ally.rearTask || ally.rearTask.phase === 'joined' || ally.rearTask.phase === 'waiting') &&
       ally.troops > 0 && ally.morale > 0 && ally.dangerUntil === undefined &&
       (!engaged || ally.fighting) && (ally.x - archer.x) * sign > 0.35 &&
       (threat.x - ally.x) * sign >= -0.65 && distance(archer, ally) <= 8.8 &&
@@ -930,12 +1182,13 @@ export class ThreeLaneBattle {
     const slow = this.elapsed < s.slowedUntil ? 0.44 : 1
     const opening = this.elapsed <= RULES.opening.approachSeconds
     const pace = opening ? RULES.opening.marchBoost : 1
-    if (target || !s.holdingFor) {
-      this.marchFront(s, target, stats.speed * mod.speed * slow * this.raidBoost(s) * pace * abilityFactor(s.abilities?.mobility), dt)
-    }
-    s.fighting = !!target && contact(s, target) <= this.range(s)
+    const frontSpeed = stats.speed * mod.speed * slow * this.raidBoost(s) * pace * abilityFactor(s.abilities?.mobility)
+    if (s.rearTask) this.moveRear(s, this.unit(s.rearTask.allyId), target, dt, frontSpeed)
+    else if (target || !s.holdingFor) this.marchFront(s, target, frontSpeed, dt)
+    const marching = s.rearTask?.phase === 'moving'
+    s.fighting = !!target && !marching && (s.rearTask && s.arm === 'archer' ? distance(s, target) : contact(s, target)) <= this.attackRange(s)
     if (s.fighting && target) face(s, target.x - s.x, target.z - s.z)
-    const exertion = s.fighting ? RULES.stamina.engagedPerSecond : order === 'attack' ? RULES.stamina.assaultMarchPerSecond : 0
+    const exertion = s.fighting ? RULES.stamina.engagedPerSecond : (order === 'attack' || marching && s.moving) ? RULES.stamina.assaultMarchPerSecond : 0
     const debugFactor = s.side === 'shu' && this.fatigueTest ? RULES.stamina.debugMultiplier : 1
     s.stamina = clamp(s.stamina + dt * (exertion ? -exertion * mod.stamina * debugFactor / abilityFactor(s.abilities?.endurance) : RULES.stamina.fieldRecoveryPerSecond), 0, 100)
     if (s.stamina < RULES.stamina.fatigueThreshold && s.fighting) {
@@ -948,8 +1201,8 @@ export class ThreeLaneBattle {
       if (!holdsLine(s)) return
     }
 
-    if (s.role === 'support' && s.stars >= 5 && target) this.tryRoar(s)
-    if (target && targetable(target) && s.chargeArmed && contact(s, target) < (s.chargeArmed === 'breakthrough' ? 4 : 3.5)) this.charge(s, target)
+    if (!marching && s.role === 'support' && s.stars >= 5 && target) this.tryRoar(s)
+    if (!marching && target && targetable(target) && s.chargeArmed && contact(s, target) < (s.chargeArmed === 'breakthrough' ? 4 : 3.5)) this.charge(s, target)
     if (!target || !s.fighting || !targetable(target) || this.elapsed < s.nextAttack) return
     s.nextAttack = this.elapsed + stats.interval * (0.9 + this.random(s.id) * 0.2) / (slow < 1 ? 0.76 : 1)
     const damage = stats.damage * combatModifiers(s, order).attack * (0.73 + 0.27 * s.troops / s.maxTroops) *
@@ -980,10 +1233,15 @@ export class ThreeLaneBattle {
   }
 
   private turnOpenLanes() {
+    if (this.objective) {
+      this.decideOpenLanes()
+      return
+    }
     const active = this.squads.filter(onField)
     for (const s of active) {
       s.holdingFor = undefined
-      if (s.state !== 'frontline' || s.flank || active.some((foe) => foe.side !== s.side && foe.lane === s.lane)) continue
+      if (s.state !== 'frontline' || s.flank || s.assignedLane === s.lane ||
+          active.some((foe) => foe.side !== s.side && foe.lane === s.lane)) continue
       const laneIndex = LANES.indexOf(s.lane)
       const laneGap = (foe: Squad) => Math.abs(LANES.indexOf(foe.lane) - laneIndex)
       const support = this.intendedSupport(s)
@@ -1016,6 +1274,105 @@ export class ThreeLaneBattle {
     }
   }
 
+  private decideOpenLanes() {
+    const frontline = this.squads.filter((unit) => unit.state === 'frontline' && unit.troops > 0 && unit.morale > 0)
+    for (const s of frontline) {
+      if (s.rearTask) continue
+      s.holdingFor = undefined
+      const enemy = opponent(s.side)
+      if (this.squads.some((foe) => foe.side === enemy && foe.lane === s.lane && onField(foe))) {
+        this.laneChoices.delete(s.id)
+        continue
+      }
+
+      const from = s.lane
+      const sign = direction(s.side)
+      const order = this.order(s)
+      const speed = arms[s.arm].speed * terrainModifiers(from, s.arm).speed * abilityFactor(s.abilities?.mobility)
+      const gateDistance = Math.max(0, field.gateX - REACH_GATE - sign * s.x)
+      const gateSeconds = Math.max(gateDistance / (speed * Math.max(1, STANCES[order].speed)),
+        (FLAG - sign * this.progress[from]) / (POINT * 4.2))
+      const record = (action: 'advance' | 'hold' | 'flank' | 'relief', reason: 'gate' | 'order' | 'cover' | 'pressure' | 'relief' | 'clear',
+        to?: Lane, travelSeconds?: number) => {
+        const key = [from, to, action, reason].join('/')
+        if (this.laneChoices.get(s.id) === key) return
+        this.laneChoices.set(s.id, key)
+        this.events.push({ kind: 'open-lane', side: s.side, unitId: s.id, from, to, time: this.elapsed, action, reason, gateSeconds, travelSeconds })
+      }
+      const explicit = s.side === 'shu' && this.manualOrders.has(from)
+      if (order === 'guard' || s.assignedLane === from) {
+        record(order === 'guard' ? 'hold' : 'advance', 'order')
+        if (order === 'guard') this.fact('halt', s, s.name + '固守' + LANE_INFO[from].label + '，压住追击')
+        continue
+      }
+      if (explicit) {
+        record('advance', 'order')
+        continue
+      }
+
+      const allFoes = frontline.filter((foe) => foe.side === enemy && foe.state === 'frontline')
+      const support = this.intendedSupport(s)
+      const duty = s.arm !== 'archer' && s.behavior === 'hold' && !support && this.bowDuty(s, allFoes)
+      const another = frontline.some((ally) => ally !== s && ally.side === s.side && ally.lane === from && ally.state === 'frontline' && !ally.rearTask && this.order(ally) !== 'guard')
+      const candidates = adjacentLanes(from).flatMap((lane) => {
+        const foes = allFoes.filter((foe) => foe.lane === lane)
+        const target = foes.sort((a, b) => sign * (a.x - b.x) || distance(s, a) - distance(s, b))[0]
+        if (!target) return []
+        const wing = Math.sign(s.z - target.z) || sign
+        const travelSeconds = (distance(s, this.flankApproach(s, target, wing)) + 2) / (speed * 1.7)
+        const threat = -sign * this.progress[lane] / POINT
+        const closing = field.gateX + sign * target.x < 8
+        const urgent = threat >= 60 && closing
+        const allied = this.squads.reduce((sum, ally) => {
+          if (ally.side !== s.side || ally === s) return sum
+          const rearFront = this.unit(ally.rearTask?.allyId)
+          if (ally.rearTask?.phase === 'moving' && ally.rearTask.eta > travelSeconds) return sum
+          const destination = rearFront ? laneAt(rearFront.z) : this.unit(ally.flank?.targetId)?.lane ?? ally.lane
+          if (destination !== lane) return sum
+          if (onField(ally)) {
+            if (ally.march && (ally.march.tick + ally.march.ticks - this.tick) * BATTLE_STEP > travelSeconds) return sum
+            return sum + power(ally) * (ally.state === 'marching' || ally.flank ? 0.85 : 1)
+          }
+          const due = ally.reinforcementAt ?? (ally.ambush && this.ambush?.lane === lane && this.ambush.endTick * BATTLE_STEP)
+          return sum + (ally.state === 'reserve' && typeof due === 'number' && due <= this.elapsed + travelSeconds &&
+            (ally.side !== 'wei' || this.enemyFrontlineSeatOpen()) ? power(ally) * 0.7 : 0)
+        }, 0)
+        const pressure = foes.reduce((sum, foe) => sum + power(foe), 0) - allied
+        const useful = pressure > power(s) * (s.behavior === 'press' ? 0.24 : 0.58)
+        if (lane !== support && !(urgent ? pressure > -power(s) * 0.2 : another && useful)) return []
+        return [{ target, lane, wing, travelSeconds, urgent, score: pressure / Math.max(1, travelSeconds) + (urgent ? 800 : 0) + (lane === support ? 400 : 0) }]
+      }).sort((a, b) => b.score - a.score)
+      const choice = candidates[0]
+      if (choice && s.arm !== 'archer' && choice.urgent && gateSeconds > 3.4) {
+        const travel = this.beginMarch(s, choice.lane, undefined, undefined, point(s))
+        record('relief', 'relief', choice.lane, travel)
+      } else if (duty) {
+        s.holdingFor = duty.archer.id
+        s.moving = false
+        record('hold', 'cover')
+        this.fact('hold', s, s.name + '持阵掩护' + duty.archer.name + '，留在' + LANE_INFO[from].label, duty.archer)
+      } else if (choice && (choice.lane === support || gateSeconds > Math.max(5, choice.travelSeconds + 2)) &&
+          (s.arm !== 'archer' || distance(s, choice.target) > arms.archer.range * 0.88)) {
+        s.state = 'flanking'
+        s.flank = { targetId: choice.target.id, wing: choice.wing, turned: false }
+        s.fighting = false
+        s.moving = true
+        record('flank', 'pressure', choice.lane, choice.travelSeconds)
+        this.event('turn', s)
+        this.report(s.name + '离开' + LANE_INFO[from].label + '，转援' + LANE_INFO[choice.lane].label)
+      } else {
+        record('advance', gateSeconds <= 5 ? 'gate' : 'clear')
+      }
+    }
+  }
+
+  private flankApproach(s: Squad, target: Squad, wing: number): Point {
+    const sign = direction(s.side)
+    return s.arm === 'archer'
+      ? { x: boundX(target.x - sign * 6.2), z: LANE_INFO[target.lane].z + clamp(s.offset, -1.8, 1.8) }
+      : { x: clamp(target.x + sign * 2.1, -field.gateX + 0.4, field.gateX - 0.4), z: clamp(target.z + wing * 2.35, -field.halfDepth, field.halfDepth) }
+  }
+
   private advanceFlank(s: Squad, dt: number) {
     const flank = s.flank!
     const target = this.unit(flank.targetId)
@@ -1027,15 +1384,12 @@ export class ThreeLaneBattle {
       return false
     }
 
-    const sign = direction(s.side)
     const order = this.order(s)
     const slowed = this.elapsed < s.slowedUntil ? 0.56 : 1
     const stride = arms[s.arm].speed * terrainModifiers(s.lane, s.arm).speed *
       (order === 'attack' ? 1.95 : order === 'guard' ? 1.45 : 1.7) * slowed * this.raidBoost(s) * dt * abilityFactor(s.abilities?.mobility)
     const archer = s.arm === 'archer'
-    const approach = archer
-      ? { x: boundX(target.x - sign * 6.2), z: LANE_INFO[target.lane].z + clamp(s.offset, -1.8, 1.8) }
-      : { x: clamp(target.x + sign * 2.1, -field.gateX + 0.4, field.gateX - 0.4), z: clamp(target.z + flank.wing * 2.35, -field.halfDepth, field.halfDepth) }
+    const approach = this.flankApproach(s, target, flank.wing)
     s.fighting = false
     s.stamina = Math.max(0, s.stamina - RULES.stamina.assaultMarchPerSecond * STANCES[order].stamina * dt / abilityFactor(s.abilities?.endurance))
     if (archer || !flank.turned) {
@@ -1065,9 +1419,10 @@ export class ThreeLaneBattle {
   private landFlank(s: Squad, target: Squad, from: Lane) {
     s.chargeArmed = null
     const obscured = isCavalry(s.arm) && this.enemyFog(s.side, s, target) ? RULES.strategy.fog.enemyChargePower : 1
+    if (obscured < 1) this.creditFog(s, target, 'charge')
     const boost = isCavalry(s.arm) ? this.raidBoost(s) : 1
     s.flankHits++
-    this.events.push({ kind: 'flank', ...this.impact(s, target) })
+    const impact = this.impact(s, target)
     this.report(s.name + '侧背合围，' + target.name + '军心动摇')
     this.knockback(s, target, (isCavalry(s.arm) ? 0.83 : 0.47) * obscured, RULES.flank.stagger * obscured)
     const before = target.troops
@@ -1077,8 +1432,12 @@ export class ThreeLaneBattle {
       text: s.name + (from !== target.lane ? '从' + LANE_INFO[from].label + '转援，' : '') + '侧击' + LANE_INFO[target.lane].label + target.name }
     // The impact may immediately rout the target. Record the hit before that exit.
     this.turningPoints.push(turn)
+    const impactIndex = this.events.length
     this.hit(s, target, arms[s.arm].damage * RULES.flank.damage * combatModifiers(s, this.order(s)).attack * obscured * boost,
-      RULES.flank.morale * obscured)
+      RULES.flank.morale * obscured, 'flank')
+    this.events.splice(impactIndex, 0, {
+      kind: 'flank', ...impact, time: this.elapsed, from, to: turn.lane, moraleBefore, moraleAfter: target.morale, targetAt: point(target),
+    })
     turn.text += moraleBefore > Math.round(target.morale) ? '，士气 ' + moraleBefore + '→' + Math.round(target.morale) + '。'
       : '，折兵 ' + (Math.floor(before) - Math.floor(target.troops)) + ' 人。'
     if (this.managed) {
@@ -1145,6 +1504,7 @@ export class ThreeLaneBattle {
     this.report(s.name + LANE_INFO[s.lane].label + '轻骑突击，冲击敌阵')
     const terrain = terrainModifiers(s.lane, s.arm)
     const obscured = this.enemyFog(s.side, s, target) ? RULES.strategy.fog.enemyChargePower : 1
+    if (obscured < 1) this.creditFog(s, target, 'charge')
     const attack = combatModifiers(s, this.order(s)).attack
     this.knockback(s, target, 0.92 * obscured, 0.85 * obscured)
     const before = target.troops
@@ -1173,15 +1533,16 @@ export class ThreeLaneBattle {
 
   private volley(s: Squad, target: Squad, damage: number) {
     s.volleys++
+    const lane = s.rearTask?.allyId ? laneAt(target.z) : s.lane
     let round: ShotRound | undefined
     if (this.managed) {
-      const nearest = this.squads.find((foe) => foe.side !== s.side && foe.arm !== 'archer' && targetable(foe) && contact(s, foe) < 3.5)
+      const nearest = this.squads.find((foe) => foe.side !== s.side && foe.arm !== 'archer' && targetable(foe) && contact(s, foe) < rearContact)
       const cover = this.screen(s, nearest ?? target, true)
       const disrupted = !!nearest && !cover
-      round = { lane: s.lane, cover, disrupted, credited: false }
-      this.count(s, 'rounds')
+      round = { lane, coverLane: s.lane, cover, disrupted, credited: false, task: s.rearTask }
+      this.count(s, 'rounds', 1, lane)
       if (disrupted) {
-        this.count(s, 'disrupted')
+        this.count(s, 'disrupted', 1, lane)
         damage *= 0.58
         s.nextAttack += 0.85
         this.fact('suppressed', s, LANE_INFO[s.lane].label + s.name + '失去掩护，遭' + nearest.name + '贴阵打乱齐射', nearest)
@@ -1193,10 +1554,10 @@ export class ThreeLaneBattle {
     const gold = piercing && s.stars >= 7
     if (piercing) {
       s.nextSkill = this.elapsed + RULES.skills.volleyCooldown
-      this.report(s.name + LANE_INFO[s.lane].label + '百步穿杨，箭贯后阵')
+      this.report(s.name + LANE_INFO[lane].label + (s.rearTask ? '百步穿杨，集矢' + target.name : '百步穿杨，箭贯后阵'))
       const behind = this.squads.filter((v) => v.side !== s.side && v !== target && holdsLine(v) &&
         (v.x - target.x) * sign >= -0.3 && (v.x - target.x) * sign <= 4.6 && Math.abs(v.z - target.z) <= 2.7)
-      targets.push(...behind.sort((a, b) => distance(target, a) - distance(target, b)).slice(0, 2))
+      if (!s.rearTask) targets.push(...behind.sort((a, b) => distance(target, a) - distance(target, b)).slice(0, 2))
       this.signature('volley', s, targets)
     }
     const origin = point(s)
@@ -1204,7 +1565,7 @@ export class ThreeLaneBattle {
       const flight = clamp(distance(s, v) / 13.5, 0.38, 1.35)
       const arrows = gold ? 16 : s.volleys === 1 ? 8 : 4
       const arrowCount = Math.floor(arrows / targets.length) + Number(i < arrows % targets.length)
-      this.events.push({ kind: 'volley', side: s.side, unitId: s.id, from: origin, to: point(v), flight, gold, arrowCount })
+      this.events.push({ kind: 'volley', side: s.side, unitId: s.id, round: s.volleys, targetId: v.id, allyId: s.rearTask?.allyId, from: origin, to: point(v), flight, gold, arrowCount })
       this.arrows.push({
         source: s, target: v, origin, impactAt: this.elapsed + flight,
         hitRoll: this.random(s.id), fogged: this.enemyFog(s.side, origin, v), round,
@@ -1213,29 +1574,65 @@ export class ThreeLaneBattle {
     }
   }
 
+  private measureCover(dt: number) {
+    for (const archer of this.squads) {
+      if (archer.arm !== 'archer' || archer.state !== 'frontline' || !archer.fighting) continue
+      const target = this.targetFor(archer)
+      if (!target || !targetable(target)) continue
+      const nearest = this.squads.find((foe) => foe.side !== archer.side && foe.arm !== 'archer' && targetable(foe) && contact(archer, foe) < rearContact)
+      const guard = this.screen(archer, nearest ?? target, true)
+      if (!guard) continue
+      const key = [guard.id, archer.id, archer.lane].join('/')
+      const cover = this.covers.get(key) ?? { guard: guard.id, archer: archer.id, lane: archer.lane, rounds: 0, damage: 0, firstAt: this.elapsed }
+      cover.seconds = (cover.seconds ?? 0) + dt
+      this.covers.set(key, cover)
+    }
+  }
+
   private landArrows() {
     this.arrows = this.arrows.filter((arrow) => {
       if (this.elapsed < arrow.impactAt) return true
       const { source, target, origin } = arrow
       const accuracy = arrow.fogged ? 0.92 * RULES.strategy.fog.enemyArrowAccuracy : this.arrowAccuracy(source.side, origin, target)
-      if (targetable(target) && arrow.hitRoll < accuracy * (arrow.round?.disrupted ? 0.78 : 1)) {
+      const disruption = arrow.round?.disrupted ? 0.78 : 1
+      if (!targetable(target)) return false
+      if (arrow.hitRoll < accuracy * disruption) {
         const damage = this.hit(source, target, arrow.damage, 0, 'ranged', arrow.round?.lane)
-        if (arrow.round && damage > 0) this.creditVolley(source, arrow.round, damage)
+        if (arrow.round && damage > 0) {
+          this.creditVolley(source, arrow.round, damage)
+          this.recordRearEffect(source, target, damage, arrow.round.task, arrow.round.lane)
+        }
         this.events.push({ kind: 'clash', ...this.impact(source, target), at: point(target), ranged: true })
-      }
+      } else if (accuracy < 0.92 && arrow.hitRoll < 0.92 * disruption) this.creditFog(source, target, 'arrow')
       return false
     })
   }
 
+  private recordRearEffect(source: Squad, target: Squad, damage: number, task: Squad['rearTask'], lane: Lane) {
+    if (!task?.allyId || task.effectRecorded || damage <= 0) return
+    task.effectRecorded = true
+    const event: RearEvent = { kind: 'rear-task', action: 'effect', time: this.elapsed, unitId: source.id,
+      side: source.side, lane, at: point(target), targetId: target.id, allyId: task.allyId, damage }
+    this.events.push(event)
+    this.rearEvents.push(event)
+  }
+
+  private creditFog(source: Squad, target: Squad, kind: 'arrow' | 'charge') {
+    if (kind === 'arrow') this.strategyFogStops++
+    else this.strategyChargeStops++
+    if (this.managed) this.fact('fog', source, '迷雾' + (kind === 'arrow' ? '令' + source.name + '的射击失准'
+      : '削弱' + source.name + '的冲阵') + '，' + target.name + '受益', target, target.lane)
+  }
+
   private creditVolley(archer: Squad, round: ShotRound, damage: number) {
-    const { cover, lane } = round
+    const { cover, coverLane, lane } = round
     if (cover) {
-      const key = [cover.id, archer.id, lane].join('/')
-      const entry = this.covers.get(key) ?? { guard: cover.id, archer: archer.id, lane, rounds: 0, damage: 0, firstAt: this.elapsed }
+      const key = [cover.id, archer.id, coverLane].join('/')
+      const entry = this.covers.get(key) ?? { guard: cover.id, archer: archer.id, lane: coverLane, rounds: 0, damage: 0, firstAt: this.elapsed }
       entry.damage += damage
       entry.rounds += Number(!round.credited)
       this.covers.set(key, entry)
-      this.fact('cover', cover, LANE_INFO[lane].label + cover.name + '顶在前阵，' + archer.name + '完成有效齐射', archer, lane)
+      this.fact('cover', cover, LANE_INFO[coverLane].label + cover.name + '顶在前阵，' + archer.name + '完成有效齐射', archer, coverLane)
     }
     this.count(archer, 'ranged', damage, lane)
     if (round.credited) return
@@ -1243,12 +1640,12 @@ export class ThreeLaneBattle {
     this.count(archer, 'effective', 1, lane)
     if (cover) {
       this.count(archer, 'covered', 1, lane)
-      this.count(cover, 'protected', 1, lane)
+      this.count(cover, 'protected', 1, coverLane)
     }
     round.credited = true
   }
 
-  private hit(source: Squad, target: Squad, base: number, morale = 0, method: 'melee' | 'ranged' | 'charge' = 'melee', lane = source.lane) {
+  private hit(source: Squad, target: Squad, base: number, morale = 0, method: 'melee' | 'ranged' | 'charge' | 'flank' = 'melee', lane = source.lane) {
     const shield = this.elapsed < target.shieldUntil ? RULES.skills.shieldDamageTaken : 1
     if (this.managed) {
       if (method === 'ranged' && target.arm === 'shield') {
@@ -1267,7 +1664,16 @@ export class ThreeLaneBattle {
       }
     }
     const strength = abilityFactor(source.abilities?.siege) / abilityFactor(target.abilities?.protection, 0.009)
-    return this.damage(target, base * strength * shield * combatModifiers(target, this.order(target)).damageTaken, morale, source, lane)
+    const castle = this.objective && target.side === this.objective.defender &&
+      direction(target.side) * this.progress[target.lane] <= -GATE ? 1 + (this.objective.castleDefense ?? 0) : 1
+    const unshielded = base * strength * combatModifiers(target, this.order(target)).damageTaken / castle
+    if (this.managed && onField(target) && unshielded > 0) {
+      if (target.arm === 'shield' && (method === 'charge' || method === 'flank' && isCavalry(source.arm))) this.count(target, 'impactTaken')
+      if (shield < 1) this.count(target, 'shieldSaved', Math.min(target.troops, unshielded) - Math.min(target.troops, unshielded * shield))
+    }
+    const damage = this.damage(target, unshielded * shield, morale, source, lane)
+    if (method !== 'ranged') this.recordRearEffect(source, target, damage, source.rearTask, lane)
+    return damage
   }
 
   private damage(s: Squad, amount: number, morale: number, source?: Squad, lane?: Lane) {
@@ -1282,7 +1688,7 @@ export class ThreeLaneBattle {
       if (source) this.count(source, 'damage', casualties, lane)
     }
     this.checkFormation(s, source)
-    if (onField(s) && s.troops > 0 && s.morale > 0 && s.role === 'tank' && s.stars >= 5 && !s.usedShield && s.troops < s.maxTroops * 0.5) {
+    if (onField(s) && s.troops > 0 && s.morale > 0 && s.role === 'tank' && (s.ironWall ?? s.stars >= 5) && !s.usedShield && s.troops < s.maxTroops * 0.5) {
       s.usedShield = true
       s.shieldUntil = this.elapsed + RULES.skills.shieldSeconds
       this.event('shield', s)
@@ -1293,11 +1699,15 @@ export class ThreeLaneBattle {
   }
 
   private checkFormation(s: Squad, source?: Squad) {
-    if (s.side === 'wei') {
+    if (s.side === 'wei' && !this.objective) {
       if (s.troops === 0 || s.morale === 0) this.breakFormation(s, source)
       return
     }
-    const threshold = s.stars <= 4 ? RULES.danger.lightBadgeThreshold : RULES.danger.threshold
+    const threshold = !this.objective && s.stars <= 4 ? RULES.danger.lightBadgeThreshold : RULES.danger.threshold
+    if (this.objective && s.troops <= 0) {
+      this.breakFormation(s, source)
+      return
+    }
     if (s.troops / s.maxTroops * 100 >= threshold && s.morale >= threshold) {
       s.dangerUntil = undefined
       return
@@ -1310,11 +1720,15 @@ export class ThreeLaneBattle {
   }
 
   private breakFormation(s: Squad, source?: Squad) {
-    if (s.side === 'shu') {
-      const risk = this.random(s.id)
+    if (s.side === 'shu' || this.objective) {
+      let injurySeed = this.battleSeed ^ 0x2ad93d27
+      for (const char of s.id) injurySeed = Math.imul(injurySeed ^ char.charCodeAt(0), 16777619)
+      const risk = this.objective ? ((Math.imul(injurySeed, 1664525) + 1013904223) >>> 0) / 0x100000000 : this.random(s.id)
       s.casualty = risk < 0.53 ? 'injured' : risk < 0.86 ? 'captured' : undefined
     }
+    s.hasRouted = true
     s.state = s.casualty === 'captured' ? 'captured' : s.troops > 0 ? 'routed' : 'defeated'
+    this.releaseRear(s)
     s.march = undefined
     s.flank = undefined
     s.raid = undefined
@@ -1328,7 +1742,7 @@ export class ThreeLaneBattle {
         : s.troops > 0 ? '溃退' + (s.casualty === 'injured' ? '，主将重伤。' : '。') : '兵尽阵溃。') })
     this.report(s.name + LANE_INFO[s.lane].label + '溃散' +
       (s.casualty === 'captured' ? '，主将被俘' : s.casualty === 'injured' ? '，主将重伤' : s.troops > 0 ? '，败退回营' : '，兵力耗尽'))
-    if (source && holdsLine(source) && source.role === 'assassin' && source.stars >= 5 && (!this.managed || this.order(source) !== 'guard')) {
+    if (source && !source.rearTask && holdsLine(source) && source.role === 'assassin' && source.stars >= 5 && (!this.managed || this.order(source) !== 'guard')) {
       source.chargeArmed = 'breakthrough'
     }
     this.fillSeats()
@@ -1341,7 +1755,7 @@ export class ThreeLaneBattle {
     const activeTick = this.tick + ticks(settings.warning)
     const zone: SpellZone = {
       id: ++this.serial, spell, point: point(at), tick: this.tick, activeTick,
-      endTick: activeTick + ticks(settings.duration),
+      endTick: activeTick + ticks(this.spellDuration(spell)),
     }
     this.strategy -= settings.cost
     this.strategyCasts++
@@ -1364,7 +1778,16 @@ export class ThreeLaneBattle {
       const fire = RULES.strategy.fire
       for (const s of this.squads) {
         if (s.side === 'wei' && onField(s) && withinZone(zone, s)) {
-          this.damage(s, fire.damagePerSecond * BATTLE_STEP, fire.moralePerSecond * BATTLE_STEP)
+          const casualties = this.damage(s, fire.damagePerSecond * BATTLE_STEP, fire.moralePerSecond * BATTLE_STEP)
+          if (this.objective && holdsLine(s)) s.slowedUntil = Math.max(s.slowedUntil, this.elapsed + 2 * BATTLE_STEP)
+          if (casualties > 0 && this.objective) {
+            const key = zone.id + '/' + s.id
+            if (!this.fireHitsReported.has(key)) {
+              this.fireHitsReported.add(key)
+              this.report('火墙命中' + s.name + '，所部持续掉兵')
+              if (this.managed) this.fact('fire', s, '火墙在' + LANE_INFO[s.lane].label + '命中' + s.name)
+            }
+          }
         }
       }
     }
@@ -1398,14 +1821,156 @@ export class ThreeLaneBattle {
     }
   }
 
+  private lineHolders(lane: Lane, side: Side) {
+    return this.squads.filter((s) => s.side === side && s.lane === lane && s.state === 'frontline' &&
+      (!s.rearTask || s.rearTask.phase === 'joined') && s.troops > 0 && laneAt(s.z) === lane)
+  }
+
+  objectiveLines(requireEnemyHalf = false) {
+    return LANES.map((lane) => {
+      const progress = this.progress[lane]
+      const side = progress > 0 ? 'shu' : 'wei'
+      const holders = progress ? this.lineHolders(lane, side).filter((unit) => !requireEnemyHalf || direction(side) * unit.x > 0) : []
+      return { lane, progress: holders.length ? progress / POINT : 0, holders: holders.map((s) => s.id) }
+    })
+  }
+
+  gateStatus() {
+    if (!this.objective) return []
+    return LANES.flatMap((lane): GateStatus[] => {
+      const progress = this.progress[lane]
+      if (Math.abs(progress) < GATE) return []
+      const side = progress > 0 ? 'shu' : 'wei'
+      const sign = direction(side)
+      const ranks = this.lineHolders(lane, side)
+      const lead = ranks.reduce<Squad | undefined>((front, unit) =>
+        !front || sign * unit.x > sign * front.x ? unit : front, undefined)
+      if (!lead) return []
+      const blocker = this.targetFor(lead)
+      return [{ lane, side, distance: this.gateDistance(lead, side), lead: lead.name,
+        blocker: blocker && laneAt(blocker.z) === lane && sign * (blocker.x - lead.x) > 0 && lead.fighting ? blocker.name : undefined,
+        advancing: ranks.some((unit) => this.order(unit) !== 'guard') }]
+    })
+  }
+
+  private gateDistance(at: Point, side: Side) {
+    return Math.max(0, field.gateX - REACH_GATE - direction(side) * at.x)
+  }
+
+  private updateRelief() {
+    if (!this.objective) return
+    const empty = !this.squads.some((s) => s.side === 'shu' && onField(s))
+    if (empty) this.lostAt ??= this.elapsed
+    else this.lostAt = undefined
+    const plan = this.formation.relief
+    if (plan && !this.reliefUsed && this.previouslyHeld.has(plan.lane) &&
+      !this.squads.some((s) => s.side === 'shu' && s.lane === plan.lane && onField(s)) &&
+      this.lineHolders(plan.lane, 'wei').length > 0 &&
+      this.squads.filter((s) => s.side === 'shu' && onField(s)).length < RULES.frontlineLimit) {
+      this.reliefUsed = this.deployReserve(plan.seat, plan.lane).ok
+    }
+    for (const lane of LANES) if (this.lineHolders(lane, 'shu').length) this.previouslyHeld.add(lane)
+  }
+
+  private resolveObjective(dt: number) {
+    const { scale, defender, castleDefense = 0 } = this.objective!
+    const crossings: (Crossing & { lane: Lane })[] = []
+    for (const lane of LANES) {
+      const ranks = { shu: this.lineHolders(lane, 'shu'), wei: this.lineHolders(lane, 'wei') }
+      let start = this.progress[lane]
+      const previous = start > 0 ? 'shu' : 'wei'
+      if (start && !ranks[previous].length) {
+        this.events.push({ kind: 'objective', phase: 'abandoned', lane, side: previous, progress: start / POINT,
+          holders: [], time: this.elapsed })
+        start = 0
+      }
+      const orders: Record<Side, Stance> = { shu: 'push', wei: 'push' }
+      const measure = (side: Side): V3Power => {
+        const holders = ranks[side]
+        const result: V3Power = { o: 0, d: 0, u: 0 }
+        const sign = direction(side)
+        if (holders.length && holders.every((unit) => this.order(unit) === 'guard')) orders[side] = 'guard'
+        for (const unit of holders) {
+          const order = OBJECTIVE_ORDERS[this.order(unit)]
+          const land = terrainModifiers(lane, unit.arm)
+          const mass = power(unit)
+          const attack = (unit.abilities?.siege ?? 60) / 60
+          const protection = (unit.abilities?.protection ?? 60) / 60
+          const arm = unit.arm === 'archer' ? 0.35 : isCavalry(unit.arm) ? 1.1 : unit.arm === 'shield' ? 0.95 : 1
+          const gate = side === defender && sign * start <= -GATE
+          result.d += mass * protection * order.d * land.defense * (gate ? 1 + castleDefense : 1)
+          result.u += mass * (attack + protection) / 2 * order.u * arm * Math.min(1, land.speed)
+        }
+        return result
+      }
+      const shu = measure('shu'), wei = measure('wei')
+      const advance = fixed(pushRate(shu, wei, orders, SCALES[scale], 12) * dt)
+      const side = advance >= 0 ? 'shu' : 'wei'
+      const sign = direction(side)
+      // A lead can build as the line approaches, but the banner falls only when an advancing unit reaches the gate.
+      const bound = ranks[side].some((unit) => this.gateDistance(unit, side) === 0) ? FLAG : FLAG - POINT
+      const end = this.progress[lane] = clamp(start + advance, sign === 1 ? -FLAG : -bound, sign === 1 ? bound : FLAG)
+      if (sign * start < GATE && sign * end >= GATE) {
+        const time = this.elapsed - dt + dt * (GATE - sign * start) / Math.abs(advance)
+        this.events.push({ kind: 'objective', phase: 'gate', lane, side, progress: GATE / POINT,
+          holders: ranks[side].map((s) => s.id), time })
+        this.turningPoints.push({ kind: 'gate', side, lane, time,
+          text: this.sideName(side) + '军在' + LANE_INFO[lane].label + '推进至70，' + ranks[side].map((s) => s.name).join('、') + '仍在阵。' })
+      }
+      if (sign * end === FLAG && advance) crossings.push({ side, lane, distance: FLAG - sign * start, advance: Math.abs(advance) })
+    }
+    const [first, ...others] = crossings.sort((a, b) => compareCrossings(a, b, defender))
+    if (first) {
+      const { side, lane } = first
+      const time = this.elapsed - dt + dt * first.distance / first.advance
+      const lanes = this.objectiveLines()
+      const defenderTie = others.some((other) => other.side !== side && compareCrossings(first, { ...other, side }, defender) === 0)
+      const gates = this.gateStatus()
+      const flagger = gates.find((gate) => gate.lane === lane)
+      const summary = time.toFixed(2) + ' 秒 · ' + this.sideName(side) + '军' + (flagger?.lead ?? '') + '从' + LANE_INFO[lane].label + '破营夺旗。'
+      this.events.push({ kind: 'objective', phase: 'flag', side, lane, time, progress: 100, holders: lanes.find((line) => line.lane === lane)!.holders })
+      this.beginPursuit(side, { time, summary, objective: { kind: 'flag', lane, lanes, defenderTie, gates } })
+      return
+    }
+    const disabled = !this.squads.some((s) => !s.casualty && s.troops > 0 && (
+      onField(s) || !s.hasRouted && (s.state === 'retreating' || s.state === 'resting' || s.state === 'reserve')
+    ))
+    if (this.elapsed < RULES.duration.limit && !disabled) return
+    const lanes = this.objectiveLines(true)
+    const { winner, tie } = progressDecision(lanes.map(({ progress }) => fixed(progress)), defender)
+    const front = lanes.filter((line) => direction(winner) * line.progress > 0)
+      .sort((a, b) => direction(winner) * (b.progress - a.progress))[0]
+    const summary = (disabled ? '双方失去作战能力' : '72 秒时限') + ' · ' + this.sideName(winner) +
+      (tie ? '军凭守城同分规则获胜。' : '军以' + LANE_INFO[front.lane].label + '推进 ' + Math.abs(front.progress).toFixed(2) + ' 等活队维持进度获胜。')
+    const forces = { shu: this.forceBalance('shu'), wei: this.forceBalance('wei') }
+    this.decision = { reason: 'time', winner, time: this.elapsed, enemyName: this.enemyName, forces,
+      readyReserves: this.readyReserves().map((s) => s.name), turns: this.objectiveTurns(winner, front?.lane),
+      summary, objective: { kind: disabled ? 'disabled' : 'time', lane: front?.lane, lanes, defenderTie: tie } }
+    this.finish(this.decision, summary)
+  }
+
+  private objectiveTurns(winner: Side, lane?: Lane) {
+    if (!lane) return decisiveTurns(this.turningPoints, winner, false)
+    const history = this.turningPoints.filter((turn) => turn.lane === lane).reverse()
+    const gate = history.find((turn) => turn.kind === 'gate' && turn.side === winner)
+    const encounter = history.find((turn) => turn.side !== winner && (turn.kind === 'rally' || turn.kind === 'rout' ||
+      turn.kind === 'captured' || turn.kind === 'withdraw')) ?? history.find((turn) => turn.kind === 'flank')
+    return gate || encounter ? [gate, encounter].filter((turn): turn is BattleTurn => !!turn).sort((a, b) => a.time - b.time)
+      : decisiveTurns(this.turningPoints, winner, false)
+  }
+
   step(speed: BattleSpeed = 1) {
     if (this.winner) return
     this.tick++
-    this.battleTicks += speed === 1.5 ? 3 : 2
-    const dt = BATTLE_STEP * speed
+    const multiplier = this.objective || this.managed ? 1 : speed
+    this.battleTicks += multiplier === 1.5 ? 3 : 2
+    const dt = BATTLE_STEP * multiplier
     if (this.tick === 1) {
       for (const s of this.squads) {
         if (s.state === 'frontline' && s.tacticalIntent?.kind === 'raid') this.beginRaid(s, edgeFor(s.lane), false)
+        else if (this.objective && s.state === 'frontline' && s.arm !== 'archer' && s.tacticalIntent?.kind === 'support') {
+          this.beginMarch(s, s.tacticalIntent.lane, undefined, undefined, point(s))
+        }
       }
     }
     if (this.formation.tacticalIntents && this.elapsed >= RULES.opening.guard && this.elapsed - dt < RULES.opening.guard) {
@@ -1438,7 +2003,7 @@ export class ThreeLaneBattle {
           s.stamina += recovered
           s.campStaminaGained += recovered
           s.morale = Math.min(100, s.morale + RULES.stamina.campMoralePerSecond * dt)
-          if (s.side === 'shu' && !s.casualty && s.stamina === 100 && s.morale >= RULES.morale.reserveMinimum) s.state = 'reserve'
+          if (s.side === 'shu' && !s.casualty && (!this.objective || !s.hasRouted) && s.stamina === 100 && s.morale >= RULES.morale.reserveMinimum) s.state = 'reserve'
           break
         }
         case 'reserve':
@@ -1450,7 +2015,12 @@ export class ThreeLaneBattle {
       }
     }
     this.pushContact(dt)
-    this.resolve()
+    if (this.objective) {
+      if (this.managed) this.measureCover(dt)
+      this.updateRelief()
+      this.resolveObjective(dt)
+    }
+    else this.resolve()
     if (this.takingOrders) {
       for (const s of this.squads) {
         if (s.state === 'retreating' || s.state === 'routed') this.returnToCamp(s, dt)
@@ -1481,7 +2051,8 @@ export class ThreeLaneBattle {
     this.finish(this.decision, ruling.summary)
   }
 
-  private beginPursuit(side: Side) {
+  private beginPursuit(side: Side, ruling?: { time: number; summary: string; objective: NonNullable<BattleDecision['objective']> }) {
+    this.releaseRear()
     const loser = opponent(side)
     const gate = campGate(loser)
     const forces = { shu: this.forceBalance('shu'), wei: this.forceBalance('wei') }
@@ -1495,7 +2066,8 @@ export class ThreeLaneBattle {
     const summary = this.sideName(loser) + '军' + line + reserves + '，' + this.sideName(side) + '军以在阵的 ' + forces[side].fieldCount + ' 队赢得会战。'
     const turningPoints: BattleTurn[] = waited ? [lastExit, { kind: 'relief-expired', time: this.elapsed, side: loser, lane: lastExit.lane,
       text: '接应期结束，' + readyReserves.join('、') + '仍在后营待命。' }] : turns
-    this.decision = { reason: 'pursuit', winner: side, time: this.elapsed, enemyName: this.enemyName, forces, readyReserves, turns: turningPoints, summary }
+    this.decision = { reason: 'pursuit', winner: side, time: ruling?.time ?? this.elapsed, enemyName: this.enemyName, forces, readyReserves,
+      turns: ruling ? this.objectiveTurns(side, ruling.objective.lane) : turningPoints, summary: ruling?.summary ?? summary, objective: ruling?.objective }
     const attackers = this.squads.filter((s) => s.side === side && onField(s)).sort((a, b) => distance(a, gate) - distance(b, gate))
     this.pursuit = {
       side, startTick: this.tick, endTick: this.tick + ticks(RULES.pursuit.duration), sealed: false, captures: [], attackers,
@@ -1510,8 +2082,20 @@ export class ThreeLaneBattle {
       s.fighting = false
       s.chargeArmed = null
     }
+    if (ruling) {
+      const withdrawing = this.squads.filter((unit) => unit.side === loser && onField(unit))
+      for (const unit of withdrawing) {
+        unit.state = 'routed'
+        unit.flank = unit.raid = unit.march = undefined
+        unit.dangerUntil = undefined
+        unit.fighting = false
+        unit.moving = true
+        this.event('rout', unit)
+      }
+      if (withdrawing.length) this.report(this.sideName(loser) + '军余部脱离战线，向营门撤退')
+    }
     this.events.push({ kind: 'pursuit', side, at: gate })
-    this.report(this.sideName(loser) + '军前线已空，' + this.sideName(side) + '军开始追击')
+    this.report(ruling?.summary ?? (this.sideName(loser) + '军前线已空，' + this.sideName(side) + '军开始追击'))
   }
 
   private advancePursuit(pursuit: Pursuit, dt: number) {
@@ -1558,11 +2142,21 @@ export class ThreeLaneBattle {
       }
     }
     if (this.tick >= pursuit.endTick) {
+      if (this.objective) {
+        // Survivors outside the eight-second pursuit window leave the rendered battlefield.
+        for (const unit of this.squads) {
+          if (unit.side === side || (unit.state !== 'routed' && unit.state !== 'retreating')) continue
+          unit.state = 'resting'
+          unit.x = -direction(unit.side) * field.campX
+          unit.z = 0
+        }
+      }
       this.finish(this.decision!, this.sideName(side) + '军追击告终，生擒 ' + pursuit.captures.length + ' 将')
     }
   }
 
   private finish({ winner: side, reason }: BattleDecision, report: string) {
+    this.releaseRear()
     this.winner = side
     this.endReason = reason
     for (const s of this.squads) s.fighting = s.moving = false

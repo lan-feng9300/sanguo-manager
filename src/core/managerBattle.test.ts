@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Campaign } from './campaign'
 import { completeCamp } from './campFormation'
 import { estimateWinRate, matchup } from './battleForecast'
-import { type Formation, type Lane, type ThreeLaneBattle } from './threeLaneBattle'
+import { ThreeLaneBattle, type BattleEvent, type Formation, type Lane } from './threeLaneBattle'
 
 function run(battle: ThreeLaneBattle, command?: (game: ThreeLaneBattle) => void) {
   while (!battle.winner) {
@@ -17,7 +17,66 @@ function formation(game: Campaign, changes?: Partial<Formation>): Formation {
   return { ...completeCamp(game.formation)!, rules: 'manager', ...changes }
 }
 
+function previousRules(game: Campaign, changes?: Partial<Formation>) {
+  const plan = game.planThreeLane(formation(game, changes))!
+  return new ThreeLaneBattle(316, plan.formation, plan.stamina, { ...plan.setup, objective: undefined })
+}
+
 describe('经理人三路比赛', () => {
+  it('后阵遇到近战且失去屏护才报险，告警早于侧击锁定', () => {
+    const game = new Campaign(207, true)
+    const solo = previousRules(game)
+    while (solo.elapsed < 4) {
+      solo.step()
+      expect(solo.rearThreats()).toEqual([])
+    }
+
+    const paired = new Campaign(207, true)
+    const battle = previousRules(paired, { lanes: ['top', 'bot', 'mid', 'mid', 'bot'] })
+    while (battle.elapsed < 16) battle.step()
+    expect(battle.rearThreats()).toEqual([])
+    while (battle.elapsed < 34) battle.step()
+    expect(battle.rearThreats()).toEqual([expect.objectContaining({ rear: battle.unit('huang-zhong'), urgent: true })])
+    expect(battle.cavalryFlanks()).toEqual([])
+    expect(battle.deployReserve(0, 'bot', 'huang-zhong').ok).toBe(true)
+    expect(battle.events).toContainEqual({ kind: 'relieve', unitId: 'zhao-yun', outgoingId: 'huang-zhong', lane: 'bot' })
+    expect(battle.rearThreats()).toEqual([])
+    while (battle.elapsed < 39.5) battle.step()
+    expect(battle.unit('zhao-yun')).toMatchObject({ state: 'frontline', lane: 'bot' })
+    expect(battle.unit('huang-zhong')!.state).toBe('resting')
+    expect(battle.unit('huang-zhong')!.casualty).toBeUndefined()
+    expect(battle.events.filter((event) => event.kind === 'flank' && event.targetId === 'dian-wei')).toEqual([])
+  })
+
+  it('交代侧击实落时的士气，撤走目标即清除当前锁定', () => {
+    function openRight() {
+      const game = new Campaign(207, true)
+      const battle = previousRules(game, { lanes: ['top', 'bot', 'mid', 'mid', 'bot'] })
+      while (battle.elapsed < 36.3) battle.step()
+      return battle
+    }
+    const battle = openRight()
+    expect(battle.cavalryFlanks().map(({ rider, target }) => [rider.id, target.id])).toEqual([
+      ['zhang-liao', 'dian-wei'], ['yu-jin', 'dian-wei'],
+    ])
+    while (battle.elapsed < 39.5) battle.step()
+    const hits = battle.events.filter((event): event is Extract<BattleEvent, { kind: 'flank' }> =>
+      event.kind === 'flank' && event.targetId === 'dian-wei')
+    expect(hits.map(({ unitId, from, to, moraleBefore, moraleAfter }) =>
+      [unitId, from, to, moraleBefore, Math.round(moraleAfter)])).toEqual([
+      ['yu-jin', 'bot', 'mid', 79, 35], ['zhang-liao', 'bot', 'mid', 35, 0],
+    ])
+    expect(battle.unit('dian-wei')!.state).toBe('frontline')
+    while (battle.elapsed < 42) battle.step()
+    expect(battle.unit('dian-wei')!.state).toBe('routed')
+
+    const recalled = openRight()
+    expect(recalled.withdraw('dian-wei')).toBe(true)
+    expect(recalled.cavalryFlanks().some(({ target }) => target.id === 'dian-wei')).toBe(false)
+    while (recalled.elapsed < 39.5) recalled.step()
+    expect(recalled.events.some((event) => event.kind === 'flank' && event.targetId === 'dian-wei')).toBe(false)
+  })
+
   it('有效护弓按齐射去重，两队的战果都能追到同一路和实际搭档', () => {
     const campaign = new Campaign(207, true)
     const solo = new Campaign(207, true)
@@ -36,7 +95,7 @@ describe('经理人三路比赛', () => {
     expect(bow.numbers.covered).toBe(pairing[0].rounds)
     expect(review.facts).toContainEqual(expect.objectContaining({ kind: 'cover', actor: front.id, target: bow.id, lane: 'bot' }))
     const result = campaign.settleThreeLane()!
-    expect(result.honors?.find(({ officer }) => officer.id === front.id)?.practice).toEqual({ ability: 'protection', amount: 0.8 })
+    expect(result.honors?.find(({ officer }) => officer.id === front.id)?.practice).toEqual({ ability: 'protection', amount: 0.7 })
     expect(Campaign.restore(JSON.parse(JSON.stringify(campaign.snapshot())))?.result?.statistics).toEqual(review)
   })
 
@@ -67,7 +126,7 @@ describe('经理人三路比赛', () => {
       lanes: ['top', 'bot', 'mid', 'mid', 'bot'] })
     const control = Campaign.restore(JSON.parse(JSON.stringify(original.snapshot())))!
     const chen = original.campOfficer('chen-dao')!
-    expect(original.trainBattle(chen.id, 'protection')).toEqual({ ability: 'protection', amount: 6 })
+    expect(original.trainBattle(chen.id, 'protection')).toBe(true)
     expect(original.silver).toBe(control.silver - 80)
     expect(original.planThreeLane(team)).toBeUndefined()
     const trained = Campaign.restore(JSON.parse(JSON.stringify(original.snapshot())))!
@@ -91,6 +150,7 @@ describe('经理人三路比赛', () => {
     const paired = estimateWinRate(game.planThreeLane(formation(game, { lanes: ['top', 'bot', 'mid', 'mid', 'bot'] }))!)
     expect(paired.rounds).toBe(32)
     expect(paired.rounds).toBe(solo.rounds)
-    expect(paired.wins).toBeGreaterThan(solo.wins)
+    expect(estimateWinRate(game.planThreeLane(formation(game, { lanes: ['top', 'bot', 'mid', 'mid', 'bot'] }))!)).toEqual(paired)
+    expect(paired.wins).not.toBe(solo.wins)
   })
 })

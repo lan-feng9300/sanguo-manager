@@ -4,6 +4,7 @@ import { Stage, type Banner } from './stage'
 import { groundHeight } from './terrain'
 import type { ArmyAssets } from './unitAssets'
 import { MAX_RANK_SIZE, SOLDIER_SCALE, formationRanks, visibleRankSize } from './formationRanks'
+import type { FieldMark } from './fieldTactics'
 
 const ORDER_COLORS = { push: 0xd5b67c, attack: 0xee4e2f }
 
@@ -78,6 +79,8 @@ type Formation = {
   facing: number
   strike: number
   recoil: number
+  disorder: number
+  markState?: FieldMark
   hitDirection: Point
   order?: Stance
   orderPulse: number
@@ -136,7 +139,7 @@ export class ArmyRenderer {
       banner.root.visible = false
       const formation: Formation = {
         banner, center: new T.Vector3(), shown: false, facing: s.side === 'shu' ? 0 : Math.PI,
-        strike: 0, recoil: 0, hitDirection: s.heading, orderPulse: 0, showOrder: false, firstInstance: 0, count: 0,
+        strike: 0, recoil: 0, disorder: 0, hitDirection: s.heading, orderPulse: 0, showOrder: false, firstInstance: 0, count: 0,
       }
       if (s.side === 'shu') {
         formation.mark = new T.Mesh(this.orderMarks.push, new T.MeshBasicMaterial({
@@ -225,6 +228,8 @@ export class ArmyRenderer {
     const forwardX = formation ? Math.cos(formation.facing) : sign
     const forwardZ = formation ? Math.sin(formation.facing) : 0
     const walking = !!formation && s.moving
+    const galloping = formation?.markState === 'rider'
+    const disorder = formation?.disorder ?? 0
     const striking = !!formation && s.fighting && s.arm !== 'archer'
     const turned = (s.state === 'flanking' || s.state === 'raiding' || s.flank || s.state === 'routed' || s.fighting) && forwardX * sign < -0.24
     const yaw = (turned ? Math.PI : 0) - 0.17 + sign * 0.12 - forwardZ * 0.25
@@ -240,20 +245,20 @@ export class ArmyRenderer {
       const hit = (formation?.recoil ?? 0) * rank
       const drift = walking ? Math.cos(phase) * 0.065 : 0
       const press = attack && formation?.showOrder ? rank * (0.21 + 0.26 * formation.orderPulse) : 0
-      const depth = ox + drift + strike + thrust + press
+      const depth = ox * (galloping ? 1.34 : 1) + drift + strike + thrust + press + disorder * Math.sin(i * 14.67) * 0.63
       const slip = striking ? rank * Math.sin(phase * 0.68 + ox * 2.2) * 0.19 : 0
-      const spread = (oz + slip) * sign
+      const spread = (oz * (galloping ? 0.73 : 1) + slip + disorder * Math.sin(i * 4.7) * 0.55) * sign
       const px = x + scale * (depth * forwardX - spread * forwardZ + (formation?.hitDirection.x ?? 0) * hit * 0.24)
       const pz = z + scale * (depth * forwardZ + spread * forwardX + (formation?.hitDirection.z ?? 0) * hit * 0.24)
-      const lift = walking ? Math.max(0, Math.sin(phase)) * (cavalry ? 0.14 : 0.081) : 0.012 + Math.max(thrust, 0) * 0.19
+      const lift = walking ? Math.max(0, Math.sin(phase)) * (galloping ? 0.27 : cavalry ? 0.14 : 0.081) : 0.012 + Math.max(thrust, 0) * 0.19
       const height = (cavalry ? 1.14 : 1.06) * (0.93 + 0.1 * Math.sin(soldier * 741) ** 2) * scale * SOLDIER_SCALE
       const ground = groundHeight(px, pz)
       this.figure.position.set(px, ground + lift, pz)
-      const lean = (walking ? 0.1 + Math.sin(phase) * 0.068 : 0) + (strike + thrust + press * 0.55) * 0.54
+      const lean = (walking ? 0.1 + Math.sin(phase) * 0.068 : 0) + (strike + thrust + press * 0.55) * 0.54 + disorder * Math.sin(i * 0.75) * 0.48
       this.figure.rotation.set(0, yaw, (turned ? -1 : 1) * (-forwardX * lean + (formation?.hitDirection.x ?? 0) * hit * 0.23))
       this.figure.scale.set(height * batch.art.ratio, height, 1)
       this.figure.updateMatrix()
-      this.color.setHex(s.side === 'shu' ? 0xf3eecc : 0xdcaea0).multiplyScalar(0.86 + 0.13 * Math.sin(i * 541) ** 2 + hit * 0.21)
+      this.color.setHex(s.side === 'shu' ? 0xf3eecc : 0xdcaea0).multiplyScalar(0.86 + 0.13 * Math.sin(i * 541) ** 2 + hit * 0.21 - disorder * 0.22)
       batch.mesh.setColorAt(batch.used, this.color)
       batch.mesh.setMatrixAt(batch.used++, this.figure.matrix)
       if (front && guard && formation.showOrder) {
@@ -274,13 +279,16 @@ export class ArmyRenderer {
     }
   }
 
-  update(game: ThreeLaneBattle, dt: number, time: number, revealEnemy = true) {
+  update(game: ThreeLaneBattle, dt: number, time: number, marks?: ReadonlyMap<string, FieldMark>, revealEnemy = true) {
     for (const batch of this.batches.values()) batch.used = 0
     this.shadow.count = 0
     this.guardShields.count = 0
     for (const s of game.squads) {
       const formation = this.formations.get(s.id)!
       const { banner, center } = formation
+      formation.markState = marks?.get(s.id)
+      const disorder = marks ? (s.state === 'routed' || formation.markState === 'collapsed' ? 1 : formation.markState === 'pressured' ? 0.38 : 0) : 0
+      formation.disorder = T.MathUtils.damp(formation.disorder, disorder, 13, dt)
       const visible = (s.side === 'shu' || revealEnemy) && (holdsLine(s) || s.state === 'raiding' || s.state === 'marching' || s.state === 'retreating' || s.state === 'routed')
       banner.root.visible = visible
       formation.showOrder = visible && !!formation.mark && s.state === 'frontline' && !s.flank && game.takingOrders
@@ -307,7 +315,9 @@ export class ArmyRenderer {
       this.draw(s, center.x, center.z, time, 1, formation)
       const x = center.x - Math.cos(formation.facing) * 0.73, z = center.z - Math.sin(formation.facing) * 0.73 - 0.42
       banner.root.position.set(x, groundHeight(x, z), z)
-      banner.root.rotation.set(0, -0.14, s.moving ? -Math.cos(formation.facing) * 0.16 : 0)
+      const lean = s.moving ? -Math.cos(formation.facing) * 0.16 : 0
+      const strain = formation.markState === 'urgent' ? 0.19 + Math.sin(time * 11) * 0.07 : 0
+      banner.root.rotation.set(formation.disorder * 0.38, -0.14, lean + strain + formation.disorder * 0.68)
       banner.update(time)
     }
     for (const i of game.seats.keys()) {

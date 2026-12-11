@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {
-  BATTLE_STEP, LANE_INFO, THREE_LANE_RULES, campGate,
+  BATTLE_STEP, LANE_INFO, THREE_LANE_RULES, campGate, isCavalry,
   type BattleEvent, type Lane, type Point, type Spell, type SpellZone, type Squad, type ThreeLaneBattle,
 } from '../core/threeLaneBattle'
 import { disposeTree, type Stage } from './stage'
@@ -401,10 +401,14 @@ export class BattleEffects {
         if (legend) this.wave(event.kind, event.at, Math.atan2(event.heading.z, event.heading.x))
         break
       }
-      case 'flank':
+      case 'flank': {
         this.spark(event.at, false, event.heading, true)
-        this.groundSignal(event.kind, event.at, Math.atan2(event.heading.z, event.heading.x))
+        const rider = game.unit(event.unitId)
+        if (!game.managed || event.from === event.to || !rider || !isCavalry(rider.arm)) {
+          this.groundSignal(event.kind, event.at, Math.atan2(event.heading.z, event.heading.x))
+        }
         break
+      }
       case 'enemy-warning':
       case 'enemy-strike':
         this.groundSignal(event.kind, event.at, Math.atan2(LANE_INFO[event.lane].z - event.at.z, -6))
@@ -416,7 +420,7 @@ export class BattleEffects {
         this.officers.capture(event.at)
         break
       case 'turn':
-        this.wave('rally', event.at, 0)
+        if (!game.managed) this.wave('rally', event.at, 0)
         break
       case 'rally':
         this.wave(event.kind, event.at, event.side === 'shu' ? 0 : Math.PI)

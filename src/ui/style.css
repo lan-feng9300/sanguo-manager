@@ -289,6 +289,10 @@ main {
   gap: 8px;
   white-space: nowrap;
 }
+.threat > button { white-space: nowrap; }
+@media (max-width: 740px) {
+  .threat:has(> button) { flex-wrap: wrap; gap: 6px 12px; }
+}
 .threat-label {
   color: #ed9f7e;
   font-weight: 700;
@@ -1254,4 +1258,21 @@ select {
   .rare::after {
     display: none;
   }
+}
+.prep-focus { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.prep-focus select { max-width: 100%; }
+.slip.opened {
+  height: auto;
+  min-height: 253px;
+  padding: 10px 6px;
+  gap: 5px;
+}
+.slip.opened .emblem { width: 44px; height: 44px; flex: none; }
+.slip.opened h3 { line-height: 1.15; }
+.prep-abilities { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 7px; }
+.prep-abilities span { white-space: nowrap; font-size: 12px; }
+@media (max-width: 640px) {
+  .slip.opened { min-height: 202px; }
+  .slip.opened h3 { font-size: 22px; }
+  .slip.opened .emblem { width: 34px; height: 34px; }
 }

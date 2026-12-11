@@ -9,6 +9,7 @@ import { Recruitment } from './Preparation'
 import { Icon } from './Art'
 import { Expedition, ExpeditionRoster } from './Expedition'
 import { BattleTraining } from './BattleTraining'
+import { ShortTournament } from './ShortTournament'
 type Page = 'map' | 'scout' | 'war' | 'reward' | 'expedition' | 'training'
 const War = lazy(() => import('./War').then(({ War }) => ({ default: War })))
 const campaignKey = 'sanguo-manager:campaign-v1'
@@ -47,9 +48,13 @@ export function App({ rehearsal = false, rehearsalCamp = false }: { rehearsal?: 
     }
     setRevision((v) => v + 1)
   }, [g, rehearsal]),
-    c = g.cities.find((v) => v.id === id)!
+    c = g.nextTournamentRound?.city.id === id ? g.nextTournamentRound.city :
+      g.cities.find((v) => v.id === id) ?? g.cities.find((v) => v.id === 'wan')!
+  const cupCamp = c.id.startsWith('cup-')
+  const mapCity = cupCamp ? g.cities.find((v) => v.id === 'xin')! : c
   const done = useCallback(() => setPage('map'), [])
   const currentOpponent = REHEARSAL_OPPONENTS.find((opponent) => opponent.id === c.id)?.id
+  const besieged = g.cities.find((city) => g.isBesieged(city))
   const restart = (opponent: RehearsalOpponentId = 'wan', keepFormation = false) => {
     const campaign = loadCampaign(true, false, opponent)
     if (keepFormation && g.turn === 1) campaign.formation = g.formation
@@ -64,7 +69,7 @@ export function App({ rehearsal = false, rehearsalCamp = false }: { rehearsal?: 
   if (page === 'training')
     return <BattleTraining campaign={g} changed={refresh} back={() => setPage('expedition')} />
   if (page === 'expedition')
-    return <Expedition campaign={g} city={c} rehearsal={rehearsal} chooseOpponent={chooseOpponent} back={done} ready={() => setPage('war')} changed={refresh} train={() => setPage('training')} />
+    return <Expedition campaign={g} city={c} rehearsal={rehearsal} managed={!rehearsal || rehearsalCamp} chooseOpponent={chooseOpponent} back={done} ready={() => setPage('war')} changed={refresh} train={() => setPage('training')} />
   if (page === 'war' && g.threeLaneBattle)
     return (
       <Suspense fallback={<main>正在集结兵马…</main>}>
@@ -182,18 +187,26 @@ export function App({ rehearsal = false, rehearsalCamp = false }: { rehearsal?: 
                 ? '兵临城下'
                 : '本卷终'}
           </b>
+          {besieged && <>
+            <button type="button" className="sub" onClick={() => { select(besieged.id); setPage('expedition') }}>迎战守新野</button>
+            <small>围城期间休整每旬仅补 {g.restGrain} 军粮</small>
+          </>}
         </div>
         {page === 'map' ? (
           <>
             <div className="atlas-grid">
-              <MapPanel g={g} city={c} select={select} />
+              <MapPanel g={g} city={mapCity} select={select} />
               <Intel
                 g={g}
-                c={c}
-                manage={() => setPage('expedition')}
-                start={() => setPage('expedition')}
+                c={mapCity}
+                manage={() => { select(mapCity.id); setPage('expedition') }}
+                start={() => { select(mapCity.id); setPage('expedition') }}
               />
             </div>
+            {!rehearsal && <ShortTournament campaign={g} changed={refresh} openCamp={() => {
+              const next = g.nextTournamentRound
+              if (next) { select(next.city.id); setPage('expedition') }
+            }} />}
             {g.result?.honors ? <ExpeditionRoster honors={g.result.honors} roster={g.roster} /> : <RosterStrip g={g} manage={() => setPage('expedition')} />}
             <div className="dispatch">
               <button className="textbtn" onClick={() => setLogs(!logs)}>
@@ -204,6 +217,7 @@ export function App({ rehearsal = false, rehearsalCamp = false }: { rehearsal?: 
               {rehearsal ? <button className="sub" onClick={() => restart()}><Icon name="target" />重开演武</button> :
                 <a className="sub" href={REHEARSAL_CAMP_URL}><Icon name="target" />阵前演武</a>}
               <button className="sub" onClick={() => {
+                if (g.nextTournamentRound?.turn === g.turn && !window.confirm('本旬是演武赛期。休整后将缺席出局，继续休整吗？')) return
                 g.advanceTurn()
                 refresh()
               }}>休整一旬 <Icon name="next" size={13} /></button>

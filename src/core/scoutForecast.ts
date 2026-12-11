@@ -20,16 +20,18 @@ function shuffled<T>(values: readonly T[], random: Random) {
 }
 
 export function estimateScoutRange({ friendly, garrison }: PublicForecast) {
-  const rates = fronts.map((front, scenario) => {
+  const scenarios = fronts.map((front, scenario) => {
     const random = new Random(1759 + scenario * 839)
     const lines = shuffled(LANES, random)
     const opponents: Officer[] = shuffled(garrison, random).map(({ name, stars, abilities, arm, maxTroops }, seat) => ({
       id: 'scout-opponent-' + seat, name, stars, abilities, arm, maxTroops, side: 'wei', role: roles[arm],
       lane: lines[seat % lines.length], x: arm === 'archer' ? 17.4 : 13.8, offset: seat < 3 ? -0.6 : 1.2,
       reinforcementAt: seat < front ? undefined : 14 + (seat - front) * 5,
+      openingOrder: friendly.setup.objective && scenario === 1 && arm !== 'archer' ? 'guard' :
+        friendly.setup.objective && scenario === 2 && (arm === 'lightCavalry' || arm === 'spearCavalry') ? 'attack' : undefined,
     }))
-    const { wins, rounds } = estimateWinRate({ ...friendly, setup: { ...friendly.setup, officers: [...friendly.setup.officers, ...opponents] } }, seeds)
-    return Math.round(wins / rounds * 100)
+    return { front, ...estimateWinRate({ ...friendly, setup: { ...friendly.setup, officers: [...friendly.setup.officers, ...opponents] } }, seeds) }
   })
-  return { min: Math.min(...rates), max: Math.max(...rates) }
+  const rates = scenarios.map(({ wins, rounds }) => Math.round(wins / rounds * 100))
+  return { min: Math.min(...rates), max: Math.max(...rates), scenarios }
 }

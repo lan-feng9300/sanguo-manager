@@ -1,4 +1,4 @@
-import type { Arm, Lane, Side } from './threeLaneBattle'
+import type { Arm, Lane, RearEvent, Side } from './threeLaneBattle'
 import type { Ability } from './officerAbilities'
 
 export type FieldNumbers = {
@@ -14,6 +14,8 @@ export type FieldNumbers = {
   flankMorale: number
   counters: number
   fatigue: number
+  impactTaken?: number
+  shieldSaved?: number
 }
 
 export function fieldNumbers(): FieldNumbers {
@@ -28,6 +30,7 @@ export type Cover = {
   rounds: number
   damage: number
   firstAt: number
+  seconds?: number
 }
 
 export type FieldFact = {
@@ -35,7 +38,7 @@ export type FieldFact = {
   lane: Lane
   actor: string
   target?: string
-  kind: 'cover' | 'exposed' | 'suppressed' | 'flank' | 'fatigue' | 'counter' | 'hold' | 'halt'
+  kind: 'cover' | 'exposed' | 'suppressed' | 'flank' | 'fatigue' | 'counter' | 'hold' | 'halt' | 'support' | 'fire' | 'fog'
   text: string
 }
 
@@ -47,6 +50,7 @@ export type BattleStatRow = {
   deployed: boolean
   full: number
   survivors: number
+  casualty?: 'injured' | 'captured'
   startStamina: number
   endStamina: number
   numbers: FieldNumbers
@@ -54,13 +58,18 @@ export type BattleStatRow = {
 }
 
 export type BattleStats = {
+  rearOrders?: RearEvent[]
   units: BattleStatRow[]
   strategy: number
+  fog?: { missedShots: number; weakenedCharges: number }
   covers: Cover[]
   facts: FieldFact[]
 }
 
 export type FieldPractice = { ability: Ability; amount: number }
+
+export const IRON_WALL_REQUIREMENTS = { protection: 91, coveredRounds: 3, impacts: 2 } as const
+export type IronWallProgress = { coveredRounds: number; impacts: number; learned?: true }
 
 export function practiceFrom(n: FieldNumbers, arm: Arm): Ability | undefined {
   if (n.protected >= 2 || n.taken >= 160 && arm === 'shield') return 'protection'

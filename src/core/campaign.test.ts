@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Campaign } from './campaign'
+import { completeCamp } from './campFormation'
+import { garrisonTotal } from './garrison'
 import { condition, stars, type City } from './model'
 import { DEFAULT_FORMATION, campGate } from './threeLaneBattle'
 function victory(g: Campaign) {
@@ -127,7 +129,7 @@ describe('荆襄战役资源与养成', () => {
     expect(g.cities).toHaveLength(8)
     expect(g.holdings).toBe(1)
     expect(g.south).toBe(3)
-    expect(g.source(g.cities[2]).id).toBe('xin')
+    expect(g.source(g.cities[2])?.id).toBe('xin')
     expect(g.start('jian')).toBeUndefined()
   })
   it('同种子开榜完全可复现；同一简只能收编一次，每十抽有高潜，名将不重名', () => {
@@ -250,6 +252,44 @@ describe('荆襄战役资源与养成', () => {
 })
 
 describe('边界与跨旬交接', () => {
+  it.each(['shu', 'wei'] as const)('新野围城可迎战，按 %s 的胜负结算并存读档', (winner) => {
+    const campaign = new Campaign(207, true)
+    const home = campaign.cities.find(({ id }) => id === 'xin')!
+    for (let i = 0; i < 3; i++) expect(campaign.advanceTurn()).toBe(true)
+    const attackers = campaign.siege
+    expect(attackers).toBeGreaterThan(0)
+    const grain = campaign.grain
+    campaign.advanceTurn()
+    expect(campaign.grain - grain).toBe(60)
+    expect(campaign.siege).toBe(attackers)
+    const formation = { ...completeCamp(campaign.formation)!, rules: 'manager' as const }
+    const troops = home.soldiers
+    const start = campaign.planThreeLane(formation, 'xin')!
+    expect(start.setup.objective?.defender).toBe('shu')
+    const battle = campaign.startThreeLane(formation, 'xin')!
+    expect(home.soldiers).toBe(troops - start.committed)
+    expect(battle.initialStrength.wei).toBe(attackers)
+    for (const unit of battle.squads) {
+      if (unit.side === winner || unit.state !== 'frontline') continue
+      unit.troops = 0
+    }
+    while (!battle.winner) battle.step()
+    expect(battle.winner).toBe(winner)
+    const result = campaign.settleThreeLane()!
+    expect(result.defense).toBe(true)
+    expect(home.soldiers).toBe(troops - start.committed + result.survivors)
+    const remaining = campaign.siege
+    if (winner === 'shu') expect(remaining).toBe(0)
+    else expect(remaining).toBeGreaterThan(0)
+    const read = Campaign.restore(JSON.parse(JSON.stringify(campaign.snapshot())))!
+    expect(read.settleThreeLane()).toBe(read.result)
+    while (read.result?.captive && !read.result.dealt) read.dispose('release')
+    expect(read.stamp()).toBe(true)
+    expect(read.stamp()).toBe(false)
+    expect(read.siege).toBe(remaining)
+    expect(read.cities.find(({ id }) => id === 'xin')).toMatchObject({ owner: 'shu', soldiers: home.soldiers })
+  })
+
   it('南下精锐从许昌驻军转入行军，再抵新野城下', () => {
     const g = new Campaign()
     const xu = g.cities.find((c) => c.id === 'xu')!
@@ -287,5 +327,205 @@ describe('边界与跨旬交接', () => {
     expect(refuge).toBeDefined()
     expect(g.start(refuge.id)).toBeDefined()
     expect(g.terms([]).will).toBe(57)
+  })
+})
+
+describe('正式战役的求贤、兵额和铁壁', () => {
+  function reload(g: Campaign) {
+    return Campaign.restore(JSON.parse(JSON.stringify(g.snapshot())))!
+  }
+
+  function play(g: Campaign, formation = g.formation) {
+    const battle = g.startThreeLane({ ...completeCamp(formation)!, rules: 'manager' })!
+    while (!battle.winner) battle.step()
+    return battle
+  }
+
+  it('定向候选随种子复现，揭榜、签入和旬内刷新分别保存', () => {
+    const totals = Object.fromEntries((['screen', 'ranged', 'mobile'] as const).map((focus) => {
+      const arms: Record<string, number> = {}
+      for (const seed of [9, 43, 207, 316, 714, 1003]) {
+        const g = new Campaign(seed, true)
+        const home = g.cities.find(({ id }) => id === 'xin')!
+        const troopsBefore = home.soldiers
+        expect(g.chooseRecruitFocus(focus)).toBe(true)
+        const found = g.recruit(0)!
+        const restored = reload(g)
+        expect(restored.board[0]).toEqual(found)
+        expect(g.roster).not.toContain(found)
+        expect(home.soldiers).toBe(troopsBefore)
+        expect(restored.chooseRecruitFocus('open')).toBe(false)
+        expect(restored.signRecruit(0)).toBe(true)
+        expect(restored.signRecruit(0)).toBe(false)
+        const profile = found.army!
+        if (profile.role !== 'strategist') {
+          expect(restored.cities.find(({ id }) => id === 'xin')?.soldiers).toBe(troopsBefore + profile.troops)
+          expect(reload(restored).campOfficer(found.id)?.army).toEqual(found.army)
+        }
+        for (let page = 0; page < 4; page++) {
+          const slips = [0, 1, 2].map((i) => {
+            const h = restored.board[i] ?? restored.recruit(i)!
+            const arm = h.army?.role !== 'strategist' ? h.army?.arm : h.army.role
+            expect(arm).toBeDefined()
+            arms[arm!] = (arms[arm!] ?? 0) + 1
+            return h.name
+          })
+          expect(new Set(slips).size).toBe(3)
+          const before = restored.silver
+          expect(restored.renew()).toBe(true)
+          expect(restored.silver).toBe(before - 240)
+          expect(restored.chooseRecruitFocus('open')).toBe(false)
+        }
+        restored.advanceTurn()
+        expect(restored.chooseRecruitFocus('open')).toBe(true)
+        restored.advanceTurn()
+        restored.advanceTurn()
+        expect(restored.opened).toEqual([false, false, false])
+      }
+      return [focus, arms]
+    }))
+    expect(totals.screen.shield + totals.screen.spear).toBeGreaterThan(36)
+    expect(totals.ranged.archer).toBeGreaterThan(36)
+    expect(totals.mobile.lightCavalry + totals.mobile.spearCavalry).toBeGreaterThan(36)
+    expect(totals.screen.archer ?? 0).toBe(0)
+    expect(totals.mobile.shield ?? 0).toBe(0)
+  })
+
+  it('连续九简低潜时，定向和保底计数一起保存到第十简', () => {
+    const g = new Campaign(2983, true)
+    g.chooseRecruitFocus('mobile')
+    for (let page = 0; page < 3; page++) {
+      for (let i = 0; i < 3; i++) expect(stars(g.recruit(i)!.cap)).toBe(5)
+      expect(g.renew()).toBe(true)
+    }
+    const loaded = reload(g)
+    expect(loaded.dry).toBe(9)
+    expect(loaded.recruitFocus).toBe('mobile')
+    expect(stars(loaded.recruit(0)!.cap)).toBeGreaterThanOrEqual(6)
+    expect(loaded.dry).toBe(0)
+  })
+
+  it('宛城战败后立即再攻保持余兵，三旬内补员逐笔入账，保存和重复结算不增兵', () => {
+    const g = new Campaign(207, true)
+    g.formation.lanes[4] = 'mid'
+    const first = play(g)
+    expect(first.winner).toBe('wei')
+    const wan = g.cities.find(({ id }) => id === 'wan')!
+    const origin = g.source(wan)!
+    const result = g.settleThreeLane()!
+    const ledger = g.garrisonOf(wan)!
+    expect(ledger.units['cao-ren'].troops).toBeLessThan(700)
+    expect(ledger.units['xu-chu'].troops).toBe(1070)
+    const settled = [origin.soldiers, wan.soldiers]
+    expect(g.settleThreeLane()).toBe(result)
+    expect([origin.soldiers, wan.soldiers]).toEqual(settled)
+    expect(g.stamp()).toBe(true)
+    expect(g.stamp()).toBe(false)
+
+    const immediate = reload(g), city = immediate.cities.find(({ id }) => id === 'wan')!
+    expect(immediate.campOfficer('guan-yu')?.captured).toBe(true)
+    immediate.formation.starters[2] = 'zhou'
+    const deployedAgain = immediate.planThreeLane({ ...completeCamp(immediate.formation)!, rules: 'manager' })!
+    expect(deployedAgain.setup.officers.find(({ id }) => id === 'cao-ren')?.maxTroops).toBe(ledger.units['cao-ren'].troops)
+    const originalSnapshot = structuredClone(g.snapshot())
+    const oldState: Partial<typeof originalSnapshot.state> = originalSnapshot.state
+    delete oldState.garrisons
+    const migrated = Campaign.restore(originalSnapshot)!
+    expect(migrated.garrisonOf(migrated.cities.find(({ id }) => id === 'wan')!)?.units).toEqual(ledger.units)
+
+    const before = city.soldiers
+    const friendlyBefore = immediate.cities.find(({ id }) => id === 'xin')!.soldiers
+    for (let i = 0; i < 3; i++) {
+      immediate.advanceTurn()
+      expect(garrisonTotal(immediate.garrisonOf(city)!)).toBe(city.soldiers)
+    }
+    const arrivals = immediate.troopMovements.filter((move) => move.kind === 'arrival' && move.to === '宛城')
+    expect(arrivals.map(({ from, troops }) => [from, troops])).toEqual([['许昌', 240], ['洛阳', 240]])
+    expect(city.soldiers - before).toBe(arrivals.reduce((sum, { troops }) => sum + troops, 0))
+    expect(immediate.cities.find(({ id }) => id === 'xin')?.soldiers).toBe(friendlyBefore)
+    expect(immediate.troopMovements.some(({ from }) => from === '新野未编城兵')).toBe(true)
+    expect(reload(immediate).garrisonOf(city)).toEqual(immediate.garrisonOf(city))
+  })
+
+  it('同一盾将训练后须完成职责才习得铁壁，并在下一场实际减伤', () => {
+    const trained = new Campaign(207, true)
+    const dao = trained.campOfficer('chen-dao')!
+    expect(trained.ironWallStatus(dao)).toMatchObject({ protection: 85 })
+    expect(trained.trainBattle(dao.id, 'protection')).toBe(true)
+    expect(trained.ironWallStatus(dao)).toMatchObject({ protection: 85 })
+    trained.advanceTurn()
+    expect(trained.ironWallStatus(dao)).toMatchObject({ protection: 91.9, progress: { coveredRounds: 0, impacts: 0 } })
+    const variants = (['top', 'bot'] as const).map((lane) => {
+      const game = reload(trained)
+      game.formation.starters[3] = 'chen-dao'
+      game.formation.lanes[3] = lane
+      game.formation.reserves = [null, null, null]
+      const battle = play(game)
+      expect(battle.events.some((event) => event.kind === 'shield' && event.unitId === 'chen-dao')).toBe(false)
+      const result = game.settleThreeLane()!
+      const honor = result.honors?.find(({ officer }) => officer.id === 'chen-dao')!
+      expect(game.settleThreeLane()).toBe(result)
+      const row = result.statistics?.units.find(({ id }) => id === 'chen-dao')!
+      expect(row.deployed).toBe(true)
+      if (lane === 'top') {
+        expect(row.numbers.protected).toBe(0)
+        expect(row.numbers.impactTaken ?? 0).toBe(0)
+        expect(honor.ironWall).toMatchObject({ coveredRounds: 0, impacts: 0, addedRounds: 0, addedImpacts: 0 })
+      } else {
+        expect(row.numbers.protected).toBeGreaterThanOrEqual(3)
+        expect(honor.ironWall).toMatchObject({ coveredRounds: 3, impacts: 0, learned: true, addedRounds: 3, addedImpacts: 0 })
+      }
+      expect(game.stamp()).toBe(true)
+      return reload(game)
+    })
+
+    const repeat = variants[1]
+    while (repeat.campOfficer('chen-dao')!.injured || repeat.campOfficer('huang-zhong')!.injured) repeat.advanceTurn()
+    repeat.formation.starters[2] = 'zhou'
+    const next = play(repeat)
+    const unit = next.unit('chen-dao')!
+    expect(unit.ironWall).toBe(true)
+    expect(next.events.filter((event) => event.kind === 'shield' && event.unitId === unit.id)).toHaveLength(1)
+    expect(unit.numbers.shieldSaved).toBeGreaterThan(0)
+    expect(variants[0].ironWallStatus(variants[0].campOfficer('chen-dao')!)).toMatchObject({ progress: { coveredRounds: 0, impacts: 0 } })
+    expect(trained.ironWallStatus(trained.campOfficer('dian-wei')!)).toEqual({ kind: 'native' })
+    expect(trained.ironWallStatus(trained.campOfficer('huang-zhong')!)).toBeUndefined()
+  })
+
+  it('守将重伤期内留兵养伤，被俘不领补员，夺城时旧守军只转出一次', () => {
+    const g = new Campaign(207, true)
+    g.advanceTurn()
+    g.formation.starters[3] = 'chen-dao'
+    g.formation.lanes[3] = 'top'
+    g.formation.reserves = [null, null, null]
+    const battle = play(g)
+    expect(battle.winner).toBe('wei')
+    const city = g.cities.find(({ id }) => id === 'wan')!
+    const result = g.settleThreeLane()!
+    const record = g.garrisonOf(city)!
+    expect(record.units['cao-cao']).toMatchObject({ captured: true, troops: 0 })
+    expect(record.units['cao-ren']).toMatchObject({ injuredUntil: 6 })
+    expect(record.units['cao-ren'].troops).toBeGreaterThan(0)
+    expect(g.defenderPlan(city, true).map(({ id }) => id)).not.toContain('cao-ren')
+    expect(g.stamp()).toBe(true)
+    const resumed = reload(g)
+    const wan = resumed.cities.find(({ id }) => id === 'wan')!
+    for (let i = 0; i < 3; i++) resumed.advanceTurn()
+    expect(resumed.defenderPlan(wan, true).map(({ id }) => id)).toContain('cao-ren')
+    expect(resumed.defenderPlan(wan, true).map(({ id }) => id)).not.toContain('cao-cao')
+    expect(resumed.garrisonOf(wan)?.units['cao-cao']).toEqual(record.units['cao-cao'])
+    expect(g.result).toBe(result)
+
+    const conquer = new Campaign(207, true)
+    expect(play(conquer).winner).toBe('shu')
+    const won = conquer.settleThreeLane()!
+    const target = conquer.target!
+    const remaining = target.soldiers
+    expect(conquer.stamp()).toBe(true)
+    expect(target.soldiers).toBe(won.survivors)
+    expect(conquer.garrisonOf(target)).toBeUndefined()
+    expect(conquer.stamp()).toBe(false)
+    expect(conquer.troopMovements.filter(({ from, troops, kind }) =>
+      from === target.name && troops === remaining && kind === 'arrival')).toHaveLength(1)
   })
 })

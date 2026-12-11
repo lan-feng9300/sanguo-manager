@@ -108,6 +108,7 @@ export function Intel({
   manage: () => void
 }) {
   const own = c.owner === 'shu',
+    besieged = g.isBesieged(c),
     source = g.source(c),
     h = g.formation.starters.flatMap((id) => id ? g.campOfficer(id) ?? [] : [])[0] ?? g.active[0],
     available = g.canExpedition(c)
@@ -145,7 +146,7 @@ export function Intel({
         </h4>
         <p>
           <Icon name="flag" size={15} />
-          {own ? '本城驻军听候调遣' : '守军名册与军力详见大帐'}
+          {besieged ? '城外北军 ' + g.siege.toLocaleString() + ' 人，可出营迎战' : own ? '本城驻军听候调遣' : '守军名册与军力详见大帐'}
         </p>
         <p>
           <Icon name="bolt" size={15} />
@@ -163,7 +164,7 @@ export function Intel({
           onClick={own ? manage : start}
         >
           <Icon name={own ? 'army' : 'sword'} />
-          {own
+          {besieged ? '迎战守新野' : own
             ? '整备出阵武将'
             : !source ? '尚未与领地接壤' : '进入中军大帐'}
           <Icon name="arrow" />

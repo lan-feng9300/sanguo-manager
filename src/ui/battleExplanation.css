@@ -8,3 +8,6 @@
 .battle-explanation .battle-spoils { margin: 5px 0 0; color: #e9c787; }
 .fm-honors > .battle-explanation { padding: 9px 16px; border-bottom: 1px solid #675238; background: #27251d; }
 .fm-honors .battle-turns { display: flex; flex-wrap: wrap; gap: 2px 22px; }
+
+.battle-gates { color: #e5c69b; list-style: none; padding: 0; margin: 5px 0; }
+.battle-gates li + li { margin-top: 2px; }

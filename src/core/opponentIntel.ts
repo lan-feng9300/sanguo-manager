@@ -15,7 +15,7 @@ export type ForceMetric = keyof typeof FORCE_LABELS
 
 type ForceOfficer = Pick<Officer, 'id' | 'side' | 'arm' | 'maxTroops' | 'abilities'>
 type PublicOfficer = Pick<Officer, 'id' | 'name' | 'stars' | 'arm' | 'maxTroops' | 'abilities'>
-export type ScoutOfficer = Omit<PublicOfficer, 'maxTroops'> & { abilities: Abilities }
+export type ScoutOfficer = PublicOfficer & { abilities: Abilities }
 const byName = new Intl.Collator('zh-Hans-u-co-pinyin')
 const officerOrder = (left: Pick<Officer, 'name' | 'id'>, right: Pick<Officer, 'name' | 'id'>) =>
   byName.compare(left.name, right.name) || byName.compare(left.id, right.id)
@@ -48,7 +48,7 @@ export function summarizeForce(officers: readonly ForceOfficer[], friendlyMorale
 export function scoutGarrison(campaign: Campaign, city: City, managed: boolean) {
   const defense = campaign.defenderPlan(city, managed)
   const officers: ScoutOfficer[] = defense.map((officer) => ({
-    id: officer.id, name: officer.name, stars: officer.stars, arm: officer.arm,
+    id: officer.id, name: officer.name, stars: officer.stars, arm: officer.arm, maxTroops: officer.maxTroops,
     abilities: officer.abilities ?? campaign.defenderAbilities(city, officer),
   })).sort(officerOrder)
   return { ...summarizeForce(defense, campaign.expeditionMorale), officers }
@@ -58,16 +58,7 @@ export type PublicForecast = { friendly: ForecastInput; garrison: PublicOfficer[
 
 export function publicForecastInput({ formation, stamina, setup }: ForecastInput): PublicForecast {
   const { officers, ...battle } = setup
-  const defenders = officers.filter(({ side }) => side === 'wei').sort(officerOrder)
-  const garrison = (Object.keys(ARM_LABELS) as Arm[]).flatMap((arm) => {
-    const group = defenders.filter((officer) => officer.arm === arm)
-    if (!group.length) return []
-    const total = group.reduce((sum, officer) => sum + officer.maxTroops, 0)
-    const share = Math.floor(total / group.length)
-    const remainder = total % group.length
-    return group.map(({ id, name, stars, abilities }, index) => ({
-      id, name, stars, arm, abilities, maxTroops: share + Number(index < remainder),
-    }))
-  }).sort(officerOrder)
+  const garrison = officers.filter(({ side }) => side === 'wei').map(({ id, name, stars, arm, abilities, maxTroops }) =>
+    ({ id, name, stars, arm, abilities, maxTroops })).sort(officerOrder)
   return { friendly: { formation, stamina, setup: { ...battle, officers: officers.filter(({ side }) => side === 'shu') } }, garrison }
 }

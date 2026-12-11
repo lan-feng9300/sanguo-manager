@@ -1,4 +1,5 @@
-import type { Abilities } from './officerAbilities'
+import type { Abilities, Behavior } from './officerAbilities'
+import type { IronWallProgress } from './battleStats'
 import type { Arm, Role } from './threeLaneBattle'
 
 export type Skill = 'lance' | 'roar' | 'fire'
@@ -40,7 +41,12 @@ export interface Hero {
   captured?: true
   trained: number
   battlePractice?: Partial<Abilities>
-  army?: { role: 'strategist' } | { role: Role; arm: Arm; troops: number; identity?: string; raider?: true }
+  fieldGrowth?: { rating: number; baseline: Abilities; limits: Abilities }
+  nativeIronWall?: boolean
+  pendingTournamentReplacements?: true
+  ironWall?: IronWallProgress
+  army?: { role: 'strategist' } | { role: Role; arm: Arm; troops: number; identity?: string; raider?: true;
+    behavior?: Behavior; aptitudes?: Partial<Abilities>; strengthLimit?: number }
 }
 export const stars = (r: number) =>
   r >= 92

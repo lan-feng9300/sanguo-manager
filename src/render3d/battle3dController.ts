@@ -7,6 +7,7 @@ import { BattleAudio } from '../audio/battleAudio'
 import { unlock } from '../audio/sfx'
 import { ArmyRenderer } from './armyRenderer'
 import { BattleEffects } from './battleEffects'
+import { FieldTactics } from './fieldTactics'
 import { Stage } from './stage'
 import { OpeningRoutes } from './openingRoutes'
 import { groundHeight } from './terrain'
@@ -44,6 +45,7 @@ export class BattleController {
   private readonly routeArt?: OpeningRoutes
   private cueId = 0
   readonly effects: BattleEffects
+  fieldTactics?: FieldTactics
   private army: ArmyRenderer
   private readonly abort = new AbortController()
   private readonly projected = new T.Vector3()
@@ -72,11 +74,13 @@ export class BattleController {
     initialBattle?: ThreeLaneBattle,
     autoOpening = false,
     private raidEntrances?: Map<EdgeLane, HTMLButtonElement>,
+    private createBattle = () => new ThreeLaneBattle(),
   ) {
-    this.game = initialBattle ?? new ThreeLaneBattle()
+    this.game = initialBattle ?? this.createBattle()
     this.started = !initialBattle
     this.army = new ArmyRenderer(stage, this.game, assets)
     this.effects = new BattleEffects(stage)
+    if (this.game.managed) this.fieldTactics = new FieldTactics(stage)
     if (initialBattle && autoOpening) {
       this.openingRemaining = THREE_LANE_RULES.opening.preview
       this.routeArt = new OpeningRoutes(stage, initialBattle.openingRoutes)
@@ -120,6 +124,18 @@ export class BattleController {
     this.changed()
   }
 
+  assignRear(unit: string, ally: string) {
+    const sent = this.game.assignRear(unit, ally)
+    this.changed()
+    return sent
+  }
+
+  transfer(unit: string, lane: Lane) {
+    const sent = this.game.transfer(unit, lane)
+    this.changed()
+    return sent
+  }
+
   toggleFatigue() {
     this.game.fatigueTest = !this.game.fatigueTest
     this.changed()
@@ -133,7 +149,9 @@ export class BattleController {
   reset() {
     this.effects.reset()
     this.army.dispose()
-    this.game = new ThreeLaneBattle()
+    this.game = this.createBattle()
+    this.fieldTactics?.dispose()
+    this.fieldTactics = this.game.managed ? new FieldTactics(this.stage) : undefined
     this.started = true
     this.army = new ArmyRenderer(this.stage, this.game, this.assets)
     this.speed = 1
@@ -365,17 +383,17 @@ export class BattleController {
     })
     for (const [edge, label] of this.raidEntrances ?? []) placeLabel(label, raidEntrance(edge))
     const onApproach = this.game.elapsed < THREE_LANE_RULES.opening.approachSeconds
-    if (onApproach) {
-      const keepClear = (center: Point, base: number, halfWidth: number, halfDepth: number, height: number) => {
-        let left = w, right = 0, near = 0, far = h
-        for (const x of [-halfWidth, halfWidth]) for (const z of [-halfDepth, halfDepth]) for (const y of [0, height]) {
-          this.projected.set(center.x + x, base + y, center.z + z).project(camera)
-          const px = (this.projected.x * 0.5 + 0.5) * w, py = (0.5 - this.projected.y * 0.5) * h
-          left = Math.min(left, px); right = Math.max(right, px)
-          near = Math.max(near, py); far = Math.min(far, py)
-        }
-        occupied.push({ x: left, y: far, width: right - left, height: near - far })
+    const keepClear = (center: Point, base: number, halfWidth: number, halfDepth: number, height: number) => {
+      let left = w, right = 0, near = 0, far = h
+      for (const x of [-halfWidth, halfWidth]) for (const z of [-halfDepth, halfDepth]) for (const y of [0, height]) {
+        this.projected.set(center.x + x, base + y, center.z + z).project(camera)
+        const px = (this.projected.x * 0.5 + 0.5) * w, py = (0.5 - this.projected.y * 0.5) * h
+        left = Math.min(left, px); right = Math.max(right, px)
+        near = Math.max(near, py); far = Math.min(far, py)
       }
+      occupied.push({ x: left, y: far, width: right - left, height: near - far })
+    }
+    if (onApproach) {
       for (const side of ['shu', 'wei'] as const) {
         const gate = campGate(side)
         keepClear(gate, groundHeight(gate.x, gate.z), 0.8, 1.5, 2.8)
@@ -384,6 +402,11 @@ export class BattleController {
         const center = this.army.center(s.id)
         if (center) keepClear(center, center.y, 1.48, 1.3, 0.75)
       }
+    }
+    for (const [id, mark] of this.fieldTactics?.units ?? []) {
+      if (mark !== 'target' && mark !== 'pressured' && mark !== 'collapsed') continue
+      const center = this.army.center(id)
+      if (center) keepClear(center, center.y, 2.4, 2.1, 1.2)
     }
     const bottom = this.deck ? this.deck.getBoundingClientRect().top - host.getBoundingClientRect().top - 7 : h - 7
     const top = Math.min(106, h * 0.19)
@@ -410,7 +433,9 @@ export class BattleController {
       const recallRise = Math.max(0, ((recall?.offsetHeight ?? 0) - height) / 2)
       const danger = element.matches('.b3-unit-danger')
       const focused = element.matches('.b3-unit-open, [data-field-hover], :hover, :focus-within')
-      const priority = Number(danger) * 8 + Number(focused) * 4 + Number(s.stars === 7) * 2 + Number(!!recall)
+      const mark = this.fieldTactics?.units.get(id)
+      const contactTarget = mark === 'target' || mark === 'pressured' || mark === 'collapsed'
+      const priority = Number(danger) * 8 + Number(focused) * 5 + Number(contactTarget) * 3 + Number(s.stars === 7) * 2 + Number(!!recall)
       plates.push({ id, element, dx, x, y, pinX, pinY, width, height, recallRise, widthWithRecall: width + (recall?.offsetWidth ?? 0),
         priority, stars: s.stars, danger, focused })
     }
@@ -502,9 +527,21 @@ export class BattleController {
     const { tick, elapsed, winner, events, squads, strategy, pursuit, ambush } = this.game
     window.dispatchEvent(new CustomEvent('sanguo:battle-step', { detail: {
       tick, elapsed, winner, strategy, ambush, facts: this.game.facts, decision: this.game.decision, events: events.slice(from),
+      objective: this.game.objective && this.game.objectiveLines(), speed: this.speed, orders: { ...this.game.orders },
+      tactics: {
+        rearThreats: this.started ? this.game.rearThreats().map(({ rear, foe, urgent }) => ({ lane: rear.lane, rearId: rear.id, foeId: foe.id, urgent })) : [],
+        flanks: this.started ? this.game.cavalryFlanks().map(({ rider, target, approach }) => ({ riderId: rider.id, targetId: target.id, from: rider.lane, to: target.lane, approach })) : [],
+        transfers: this.started ? squads.flatMap((unit) => unit.state === 'marching' && unit.march?.from ?
+          [{ unitId: unit.id, from: unit.march.from, to: unit.lane }] : []) : [],
+      },
       pursuit: pursuit && { side: pursuit.side, startTick: pursuit.startTick, endTick: pursuit.endTick, captured: [...pursuit.captured] },
-      squads: squads.filter(({ side }) => this.started || side === 'shu').map(({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor, abilities, volleys, numbers }) =>
-        ({ id, name, side, state, lane, arm, stars, x, z, fighting, troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor, abilities, volleys, numbers: { ...numbers } })),
+      squads: squads.filter(({ side }) => this.started || side === 'shu').map((squad) => {
+        const { id, name, side, state, lane, arm, stars, x, z, heading, moving, flank, fighting, troops, maxTroops, morale, stamina,
+          casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor, abilities, volleys, numbers } = squad
+        return { id, name, side, state, lane, arm, stars, x, z, heading, moving, flank: flank && { ...flank }, fighting,
+          troops, maxTroops, morale, stamina, casualty, dangerUntil, deployed, campStaminaGained, behavior, holdingFor,
+          abilities, volleys, rearTask: squad.rearTask && { ...squad.rearTask }, ironWall: squad.ironWall, shieldUntil: squad.shieldUntil, numbers: { ...numbers }, order: this.game.order(squad) }
+      }),
     } }))
   }
 
@@ -539,7 +576,7 @@ export class BattleController {
     const call = { key: ++this.cueId, name: squad.name, side: squad.side, unitId: squad.id,
       skill: event.skill, title: signatureName(event.skill, squad.identity ?? squad.id), starts: now }
     this.calls = [...this.calls.filter((c) => c.unitId !== squad.id), call]
-    this.eye = call
+    if (!this.fieldTactics?.quietSkill(squad.id, this.game)) this.eye = call
   }
 
   private loop = (now: number) => {
@@ -547,7 +584,7 @@ export class BattleController {
     const frameTime = Math.min(0.08, real)
     this.previous = now
     this.visualTime += frameTime * this.speed
-    if (this.started) this.carry += real * (this.game.managed ? this.speed : 1)
+    if (this.started) this.carry += real * this.speed
     else if (this.routeArt) {
       this.openingAt ??= now
       const elapsed = (now - this.openingAt) / 1000
@@ -561,12 +598,14 @@ export class BattleController {
     if (this.playtest && (this.game.tick === 0 || this.game.events.length)) this.publishStep(0)
     while (this.carry >= BATTLE_STEP && !this.game.winner) {
       const previousEvents = this.game.events.length
-      this.game.step(this.game.managed ? 1 : this.speed)
+      this.game.step()
       if (this.playtest) this.publishStep(previousEvents)
       this.carry -= BATTLE_STEP
     }
     if (this.game.winner) this.carry = 0
     const events = this.game.events.splice(0)
+    for (const event of events) this.fieldTactics?.event(event, this.game)
+    if (this.started) this.fieldTactics?.update(this.game)
     // Only animate the most recent impact bursts if the tab is returning after a long gap.
     if (this.calls.length) this.calls = this.calls.filter((call) => now - call.starts < 1120)
     if (this.eye && now - this.eye.starts >= 900) { this.eye = undefined; this.nextUI = 0 }
@@ -585,7 +624,7 @@ export class BattleController {
       this.pointTo(this.resolvePoint(x, y, !!this.drag?.moved))
     }
     if (!this.selected && this.hint && now >= this.hintUntil) this.hint = ''
-    this.army.update(this.game, frameTime || BATTLE_STEP, this.visualTime, this.started)
+    this.army.update(this.game, frameTime || BATTLE_STEP, this.visualTime, this.fieldTactics?.units, this.started)
     if (this.hoverGround) this.updateHover()
     this.effects.update(this.game, frameTime, this.carry / BATTLE_STEP)
     this.positionPlates()
@@ -603,6 +642,7 @@ export class BattleController {
     cancelAnimationFrame(this.frame)
     this.audio.dispose()
     this.effects.dispose()
+    this.fieldTactics?.dispose()
     this.army.dispose()
     this.routeArt?.dispose()
   }

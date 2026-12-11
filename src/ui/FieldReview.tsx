@@ -7,7 +7,7 @@ function total(rows: BattleStatRow[], lane?: Lane) {
   const sum = fieldNumbers()
   for (const row of rows) {
     const numbers = lane ? row.lanes[lane] : row.numbers
-    if (numbers) for (const key of Object.keys(sum) as (keyof FieldNumbers)[]) sum[key] += numbers[key]
+    if (numbers) for (const key of Object.keys(sum) as (keyof FieldNumbers)[]) sum[key] = (sum[key] ?? 0) + (numbers[key] ?? 0)
   }
   return sum
 }
@@ -41,17 +41,25 @@ export function FieldReview({ stats, enemyName }: { stats: BattleStats; enemyNam
   const officers = new Map(active.map((s) => [s.id, s.name]))
   const shownFacts = stats.facts.filter((fact) => !lane || fact.lane === lane)
   return <section className="field-review" aria-label="双方技术统计">
-    <header><h2>技术统计</h2><span>阵法杀伤单列 · 蜀军 {number(stats.strategy)}</span></header>
+    <header><h2>技术统计</h2><span>火墙杀伤 {number(stats.strategy)}
+      {stats.fog && ' · 迷雾使 ' + stats.fog.missedShots + ' 次射击失准、削弱 ' + stats.fog.weakenedCharges + ' 次冲阵'}</span></header>
     <div className="field-table"><table aria-label="双方统计总计">
       <Header name="军队" />
       <tbody>{(['shu', 'wei'] as const).map((team) => <tr key={team} data-team-stats={team}><th scope="row">{names[team]}</th><Numbers n={total(fielded(team))} /></tr>)}</tbody>
     </table></div>
     <p>齐射至少一箭造成杀伤才计有效。护弓计前排处在弓手与威胁之间、且正在接战时命中的齐射轮数。侧击列同时记录实际削减的士气。</p>
+    {active.some(({ numbers }) => numbers.shieldSaved) && <p aria-label="铁壁减伤">铁壁抵消兵损 · {active.filter(({ numbers }) => numbers.shieldSaved)
+      .map(({ name, numbers }) => name + ' ' + number(numbers.shieldSaved ?? 0) + ' 人').join('、')}</p>}
+    {!!stats.rearOrders?.length && <details className="field-breakdown"><summary>后援调度记录</summary>
+      <ol className="field-facts">{stats.rearOrders.map((e, i) => <li key={i}><time>{battleClock(e.time)}</time>
+        <span>{officers.get(e.unitId)} · {LANE_INFO[e.lane].label} · {e.action === 'assign' ? '受命支援' : e.action === 'arrive' ? '抵达接应' : e.action === 'effect' ? '首次有效支援' : '结束支援'}
+          {officers.get(e.allyId)}{e.action === 'effect' && '，击中' + officers.get(e.targetId!) + '，杀伤 ' + number(e.damage ?? 0)}{e.reason === 'battle-end' ? '（裁决）' : ''}</span></li>)}</ol></details>}
     <div className="field-cover" aria-label="护弓搭档">
       <strong>护弓搭档</strong>
       {covers.length ? <ul>{covers.map((cover) => <li key={cover.guard + '/' + cover.archer + '/' + cover.lane}
         data-cover-guard={cover.guard} data-cover-archer={cover.archer} data-cover-lane={cover.lane} data-cover-rounds={cover.rounds}>
-        <time>{battleClock(cover.firstAt)}</time> {LANE_INFO[cover.lane].label} · {officers.get(cover.guard)}护{officers.get(cover.archer)} · {cover.rounds} 轮有效齐射 · 弓伤 {number(cover.damage)}
+        <time>{battleClock(cover.firstAt)}</time> {LANE_INFO[cover.lane].label} · {officers.get(cover.guard)}护{officers.get(cover.archer)}
+        {cover.seconds !== undefined && ' · 掩护 ' + cover.seconds.toFixed(1) + ' 秒'} · {cover.rounds} 轮有效齐射 · 弓伤 {number(cover.damage)}
       </li>)}</ul> : <span>所选范围内无有效护弓齐射</span>}
     </div>
     <details className="field-breakdown">

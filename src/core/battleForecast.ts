@@ -4,6 +4,7 @@ import { EXPEDITION_SEED, LANES, ThreeLaneBattle, combatModifiers, isCavalry, te
 export type ForecastInput = { formation: Formation; stamina: Readonly<Record<string, number>>; setup: BattleSetup }
 export const FORECAST_ROUNDS = 32
 export const FORECAST_RULE = '按开局部署与默认行为作战。第 8、28 秒向兵力最多的敌军前线落火，第 12、26、41 秒依次尝试派出后营第 1、2、3 席，驰援当时最吃紧的交战路。全程 1×，无其他指令。'
+export const OBJECTIVE_FORECAST_RULE = '双方按假设敌阵与当前开局布置作战。我军经理未下临场军令、未施放锦囊，已设置的失守接应预案照常执行。守军按假设的援军时机与军令行动。'
 export const FORECAST_SEEDS = Array.from({ length: FORECAST_ROUNDS }, (_, index) => EXPEDITION_SEED + index * 104729)
 
 export const COMPARISONS = {
@@ -46,6 +47,28 @@ function squadPower(battle: ThreeLaneBattle, s: Squad, enemy: Squad[]) {
 
 function index(values: Record<Dimension, number>) {
   return values.defense * 0.24 + values.breach * 0.22 + values.arrows * 0.24 + values.maneuver * 0.14 + values.condition * 0.16
+}
+
+export function friendlyOpening({ formation, stamina, setup }: ForecastInput) {
+  const battle = new ThreeLaneBattle(EXPEDITION_SEED, formation, stamina, {
+    ...setup, officers: setup.officers.filter(({ side }) => side === 'shu'),
+  })
+  const starters = battle.squads.filter((unit) => unit.state === 'frontline' && !unit.rearTask)
+  return LANES.map((lane) => {
+    const stationed = starters.filter((unit) => unit.lane === lane)
+    const stays = stationed.filter(({ arm, tacticalIntent }) => arm === 'archer' || !tacticalIntent ||
+      tacticalIntent.kind === 'push' || tacticalIntent.kind === 'guard')
+    const power = stays.reduce((total, unit) => {
+      const rating = squadPower(battle, unit, [])
+      return { defense: total.defense + rating.defense, breach: total.breach + rating.breach }
+    }, { defense: 0, breach: 0 })
+    const incoming = battle.squads.filter((unit) =>
+      unit.state === 'frontline' && (unit.tacticalIntent?.kind === 'support' && unit.tacticalIntent.lane === lane ||
+        unit.rearTask?.allyId && stationed.some(({ id }) => id === unit.rearTask?.allyId)))
+    return { lane, names: stationed.map(({ name }) => name), incoming: incoming.map(({ name }) => name),
+      exposed: stays.length && stays.every(({ arm }) => arm === 'archer') ? stays.map(({ name }) => name) : [],
+      empty: !stays.length, ...power }
+  })
 }
 
 export function matchup({ formation, stamina, setup }: ForecastInput) {
@@ -116,13 +139,13 @@ export function estimateWinRate(input: ForecastInput, seeds = FORECAST_SEEDS) {
     const battle = new ThreeLaneBattle(seed, input.formation, input.stamina, input.setup)
     while (!battle.decision) {
       const { tick } = battle
-      if (tick === 240 || tick === 840) {
+      if (!input.setup.objective && (tick === 240 || tick === 840)) {
         const target = battle.squads.filter((s) => s.side === 'wei' && s.state === 'frontline')
           .reduce<Squad | undefined>((best, s) => !best || s.troops > best.troops ? s : best, undefined)
         if (target) battle.cast('fire', target)
       }
       const seat = [360, 780, 1230].indexOf(tick)
-      if (seat >= 0) {
+      if (!input.setup.objective && seat >= 0) {
         const contested = LANES.filter((lane) => battle.squads.some((s) => s.side === 'wei' && s.lane === lane && s.state === 'frontline'))
         const lane = contested.reduce<Lane | undefined>((weakest, v) =>
           !weakest || battle.laneAdvantage(v) < battle.laneAdvantage(weakest) ? v : weakest, undefined)

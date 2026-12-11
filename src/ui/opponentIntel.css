@@ -51,6 +51,8 @@
 .opponent-muster > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; }
 .opponent-muster strong { color: #fae8c4; font: 800 20px/1.2 var(--camp-serif); }
 .opponent-muster b { color: var(--enemy-ink); font: 700 17px/1.2 Georgia, serif; }
+.opponent-garrison { display: grid; gap: 2px; margin: 5px 0 6px; padding-left: 7px; border-left: 2px solid #a48554; color: #e6cb9b; }
+.opponent-garrison p { margin: 0; }
 .opponent-arms { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 5px 0 7px; }
 .opponent-arms div { display: flex; align-items: baseline; gap: 3px; padding: 0 4px; background: #33291c; border: 1px solid #6e5735; }
 .opponent-arms dd { color: #ffe2ae; }
@@ -146,3 +148,12 @@
   .opponent-officers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .opponent-officers button { line-height: 1.15; min-height: 28px; }
 }
+.opponent-doctrine { margin: 8px 0; color: #dcc6a0; font-size: 12px; line-height: 1.5; }
+
+.camp-tradeoff { display: grid; gap: 5px; margin: 9px 0; padding: 8px 0; border-block: 1px solid #a2834c55; }
+.camp-tradeoff h3 { margin: 0; color: #ead0a0; font-size: 14px; }
+.camp-tradeoff > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; color: #e1cba6; font-size: 12px; }
+.camp-tradeoff > div small { color: #e7bd85; }
+.camp-tradeoff [data-tradeoff-risk] { color: #ffc3a5; }
+.camp-tradeoff [data-tradeoff-delta] { color: #ffe0a6; font-variant-numeric: tabular-nums; }
+.camp-tradeoff > small { color: #bda98a; }

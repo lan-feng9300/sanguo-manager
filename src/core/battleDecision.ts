@@ -11,12 +11,21 @@ export type ForceBalance = {
 
 export type BattleTurn = {
   time: number
-  kind: 'flank' | 'rally' | 'withdraw' | 'rout' | 'captured' | 'relief-expired'
+  kind: 'flank' | 'rally' | 'withdraw' | 'rout' | 'captured' | 'relief-expired' | 'gate'
   side: Side
   lane: Lane
   unitId?: string
   targetId?: string
   text: string
+}
+
+export type GateStatus = {
+  lane: Lane
+  side: Side
+  distance: number
+  lead: string
+  blocker?: string
+  advancing: boolean
 }
 
 export type BattleDecision = {
@@ -28,6 +37,13 @@ export type BattleDecision = {
   readyReserves: string[]
   summary: string
   turns: BattleTurn[]
+  objective?: {
+    kind: 'flag' | 'time' | 'disabled'
+    lane?: Lane
+    defenderTie: boolean
+    lanes: { lane: Lane; progress: number; holders: string[] }[]
+    gates?: GateStatus[]
+  }
 }
 
 export type PursuitCapture = { id: string; name: string; method: 'fire' | 'cavalry' }

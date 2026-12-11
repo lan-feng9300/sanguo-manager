@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { type Campaign } from '../core/campaign'
-import { BEHAVIOR_LABELS } from '../core/officerAbilities'
+import { ABILITIES, ABILITY_LABELS, BEHAVIOR_LABELS } from '../core/officerAbilities'
+import { ARM_LABELS } from '../core/opponentIntel'
+import { RECRUIT_FOCUS, type RecruitFocus } from '../core/recruiting'
 import { stars, type Attribute } from '../core/model'
 import { technique } from '../core/battle'
 import { playScaleTick } from '../audio/sfx'
@@ -24,14 +26,25 @@ export function Recruitment({
       </div>
       <div className="prep-intro">
         <h3>揭榜求贤</h3>
-        <p>轻触竹简，迎新将入营。每十简必得一位六星潜力以上的人才。</p>
+        <p>揭榜后可签入合适的将领。每十简必得一位六星潜力以上的人才。</p>
+        {g.threeLaneExpedition && <label className="prep-focus">本旬求贤方向 <select aria-label="本旬求贤方向"
+          value={g.recruitFocus} disabled={g.recruitFocusTurn === g.turn}
+          onChange={(e) => { if (g.chooseRecruitFocus(e.target.value as RecruitFocus)) refresh() }}>
+          {Object.entries(RECRUIT_FOCUS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select><small>{g.recruitFocusTurn === g.turn ? '本旬方向已定' : '揭开第一简后确定本旬方向'}</small></label>}
       </div>
       <div className="slips">
-        {g.board.map((h, i) =>
-          h ? (
+        {g.board.map((h, i) => {
+          if (h) {
+            const signed = g.roster.some(({ id }) => id === h.id)
+            const behavior = g.fieldBehavior(h)
+            const ability = g.combatAbilities(h)
+            const profile = h.army && h.army.role !== 'strategist' ? h.army : undefined
+            return (
             <div
               key={g.issue + '-' + i}
               className={'slip opened ' + (stars(h.cap) >= 6 ? 'rare' : '')}
+              data-recruit={h.id} data-recruit-arm={profile?.arm} data-recruit-signed={signed}
             >
               <Stars h={h} />
               <Emblem h={h} />
@@ -39,9 +52,14 @@ export function Recruitment({
               <p>
                 {h.age} 岁 · 潜力 {stars(h.cap)} 星
               </p>
-              <small>已入武将营{g.fieldBehavior(h) && ' · 将风 ' + BEHAVIOR_LABELS[g.fieldBehavior(h)!]}</small>
+              {g.threeLaneExpedition && <small>{profile ? ARM_LABELS[profile.arm] + ' · ' + (behavior && BEHAVIOR_LABELS[behavior]) + ' · 辖 ' + profile.troops + ' 兵' : '军师'}</small>}
+              {profile && <div className="prep-abilities">{ABILITIES.map((key) => <span key={key}>{ABILITY_LABELS[key]} <b>{ability[key]}</b></span>)}</div>}
+              {signed ? <small>已入武将营</small> : <button type="button" className="sub" aria-label={'签入 ' + h.name}
+                onClick={() => { if (g.signRecruit(i)) { playScaleTick(4); refresh() } }}>签入</button>}
             </div>
-          ) : (
+            )
+          }
+          return (
             <button
               key={g.issue + '-' + i}
               className="slip sealed"
@@ -59,8 +77,8 @@ export function Recruitment({
               <b>{['壹', '贰', '叁'][i]}</b>
               <small>轻触揭榜</small>
             </button>
-          ),
-        )}
+          )
+        })}
       </div>
       <div className="prep-actions">
         <button

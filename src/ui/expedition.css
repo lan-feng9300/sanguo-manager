@@ -333,6 +333,11 @@ main.camp-shell {
 .camp-totals { display: flex; gap: 9px; align-items: center; justify-content: center; color: #ccb78d; white-space: nowrap; font: 700 clamp(10px, 1.01vw, 14px)/1 var(--camp-serif); }
 .camp-totals span + span { padding-left: 9px; border-left: 1px solid #867050; }
 .camp-totals b { color: #f1dfba; }
+.camp-totals { flex-wrap: wrap; }
+.camp-totals .camp-rejection { color: #f0aa90; }
+.camp-totals select, .camp-depth button { color: #f1dfba; background: #29291f; border: 1px solid #79664a; }
+.camp-depth { display: inline-flex; gap: 3px; }
+.camp-depth button:disabled { opacity: .45; }
 .camp-shell .camp-good { color: #b0ce83; }
 .camp-shell .camp-warn { color: #ed937a; }
 
@@ -542,3 +547,38 @@ main.camp-shell {
 .camp-board-managed .camp-starter[data-crowded="true"] .camp-starter-info { padding-inline: 3px; }
 .camp-board-managed .camp-starter[data-crowded="true"] strong { font-size: 14px; }
 .camp-board-managed .camp-starter[data-crowded="true"] :is(.camp-stars, small) { font-size: 9px; }
+
+.camp-layout-chooser { position: relative; display: flex; justify-content: center; align-items: center; }
+.camp-board:not(.camp-board-managed) .camp-layout-chooser { display: contents; }
+.camp-layout-chooser label { position: absolute; right: 4px; z-index: 3; font-size: 12px; }
+.camp-layout-chooser select, .camp-rear-assignments select { color: #f0d29b; background: #372b1c; border: 1px solid #88714a; padding: 2px 5px; }
+.camp-rear-routes path { fill: none; stroke: #84572e; stroke-width: 3; stroke-dasharray: 8 5; }
+.camp-rear-assignments { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; }
+.camp-rear-assignments label { display: flex; gap: 5px; align-items: center; }
+.camp-starter-info strong small { font-size: 10px; margin-left: 4px; }
+@media (max-width: 600px) { .camp-layout-chooser { justify-content: space-between; } .camp-layout-chooser label { position: relative; } }
+
+.battle-training { max-width: 990px; }
+.training-grid { display: grid; grid-template-columns: minmax(185px, .36fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.training-roster ul, .training-assignments ul { list-style: none; margin: 0; padding: 0; }
+.training-roster li + li { border-top: 1px solid #51432e; }
+.training-roster button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; background: transparent; color: #f2ddba; text-align: left; border: 0; }
+.training-roster button:hover { background: #372d20; }
+.training-roster button[aria-pressed=true] { background: #503b23; box-shadow: inset 3px 0 #ca9b50; }
+.training-roster button span, .training-assignments small, .training-recovery small { color: #d6bd97; font-size: 12px; }
+.training-officer small { display: block; color: #d6bd97; margin-top: 3px; }
+.field-training .training-abilities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.field-training-form p { margin: 0; }
+.training-assignments { border-top: 1px solid #796343; padding-top: 9px; }
+.training-assignments li { margin-top: 4px; color: #e2c9a0; }
+.short-cup { margin-top: 14px; }
+.short-cup h2 { display: flex; align-items: center; gap: 7px; }
+.short-cup ol { list-style: none; margin: 0; padding: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.short-cup li { display: grid; gap: 3px; padding: 9px; border-left: 2px solid #8e724b; background: #30271c; }
+.short-cup li[aria-current=step] { background: #503b23; border-color: #e8be71; }
+.short-cup li small, .short-cup li span, .short-cup-actions small { color: #d6bd97; font-size: 12px; }
+.short-cup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 12px 12px; }
+@media (max-width: 650px) {
+  .training-grid, .short-cup ol { grid-template-columns: 1fr; }
+  .training-roster ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

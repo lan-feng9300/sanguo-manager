@@ -10,6 +10,7 @@
     "test": "vitest run",
     "playtest:battle3d": "node scripts/playtest-battle3d.mjs",
     "playtest:milestone2": "node scripts/playtest-milestone2.mjs",
+    "playtest:milestone3": "node scripts/playtest-milestone3.mjs",
     "playtest:epic-scale": "node scripts/playtest-epic-scale.mjs",
     "playtest:campaign-returns": "node scripts/playtest-campaign-returns.mjs"
   },

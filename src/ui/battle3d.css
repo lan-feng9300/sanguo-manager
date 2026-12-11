@@ -225,6 +225,9 @@ main.b3-shell {
   letter-spacing: .07em;
   text-shadow: 0 2px 3px #0e0e0b;
 }
+.b3-overview.b3-overview-objective { width: 78%; }
+.b3-overview-objective .b3-advantages span,
+.b3-overview-objective .b3-advantages small { font-size: 11px; }
 .b3-overview .b3-pursuit-status {
   margin: 4px 0;
   color: #f4cf88;
@@ -236,6 +239,8 @@ main.b3-shell {
 .b3-advantages > div { display: flex; align-items: center; gap: 4px; }
 .b3-advantages span { white-space: nowrap; font: 10px var(--b3-serif); color: #dfcaa7; }
 .b3-advantages small { color: #d7cfbc; font: 11px/1.3 var(--b3-serif); white-space: nowrap; }
+.b3-advantages small[data-lane-tactics] { color: #ffc38c; font-weight: 700; }
+.b3-advantages small:is([data-lane-tactics="incoming"], [data-lane-tactics="covered"]) { color: #a4f5dc; }
 .b3-overview .b3-relief-status, .b3-overview .b3-limit-status {
   margin: 3px 0;
   font: 600 13px/1.35 var(--b3-serif);
@@ -251,6 +256,20 @@ main.b3-shell {
   overflow: hidden;
 }
 .b3-advantages [role="meter"] > i { display: block; height: 100%; background: #8bb497; transition: width 180ms linear; }
+.b3-advantages [role="meter"].b3-objective-track {
+  position: relative; min-width: 32px; height: 6px;
+  background: linear-gradient(to right, #533b32 0 15%, #332c25 15% 85%, #30443a 85% 100%);
+}
+.b3-objective-track::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to right, transparent 14%, #e6c787 15% 16%, transparent 17% 49%,
+    #b5ad98 49% 51%, transparent 51% 84%, #e6c787 84% 85%, transparent 86%);
+}
+.b3-objective-track > i { position: absolute; }
+.b3-advantages .b3-objective-track > i[data-side="wei"] { background: #e29179; }
+.b3-transfer { display: flex; justify-content: center; gap: 5px; color: #f6d9a1; font: 11px var(--b3-serif); }
+.b3-transfer button { color: #f3deb5; background: #3a3227; border: 1px solid #aa8b5d; cursor: pointer; }
+.b3-empty-reserve { display: grid; place-items: center; min-width: 36px; color: #ad9773; font: 12px var(--b3-serif); }
 .b3-speed {
   position: absolute;
   top: clamp(13px, 2.4vh, 28px);
@@ -417,6 +436,19 @@ main.b3-shell {
 }
 .b3-unit-danger .b3-recall { background: radial-gradient(circle at 35% 15%, #984330, #331c18 76%); }
 .b3-unit-details .b3-danger-label { color: #ffac93; }
+.b3-unit:is([data-field-mark="exposed"], [data-field-mark="pressured"]) :is(.b3-portrait, .b3-arm-badge) {
+  outline: 1px solid #ffd29b;
+  outline-offset: 2px;
+}
+.b3-unit:is([data-field-mark="rider"], [data-field-mark="target"], [data-field-mark="collapsed"]) :is(.b3-portrait, .b3-arm-badge) {
+  outline: 2px solid #ff8e6d;
+  outline-offset: 2px;
+}
+.b3-unit[data-field-mark="collapsed"] .b3-morale { background: #2b211d; outline: 1px dashed #da6e56; }
+.b3-unit:is([data-field-mark="incoming"], [data-field-mark="relieved"], [data-field-mark="covered"]) :is(.b3-portrait, .b3-arm-badge) {
+  outline: 2px solid #a6f4da;
+  outline-offset: 2px;
+}
 @keyframes b3-danger { to { box-shadow: 0 0 4px 2px #d94b3288; } }
 .b3-ambush-status {
   display: flex;
@@ -1089,3 +1121,19 @@ main.b3-shell {
 .b3-advantages [data-edge="占优"] i { transform: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .b3-advantages [data-edge="吃紧"] { color: #ffad90; }
 .b3-advantages [data-edge="吃紧"] i { transform: none; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+
+.b3-rear-label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); padding: 1px 4px; color: #ffde9c; border: 1px solid #967646; background: #272216ee; font: 11px/1.2 var(--b3-serif); white-space: nowrap; pointer-events: none; }
+.b3-rear-command { color: #ffe1a0; flex-wrap: wrap; }
+
+.b3-overview-objective .b3-advantages > div {
+  display: grid; grid-template-columns: max-content max-content minmax(12px, 1fr); grid-template-rows: auto 1.3em;
+}
+.b3-advantages .b3-lane-signal { grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.b3-advantages .b3-lane-signal[data-gate-side="shu"] { color: #b9e1bf; }
+.b3-advantages .b3-lane-signal[data-gate-side="wei"] { color: #ffc29e; font-weight: 700; }
+.b3-reserve-estimate {
+  position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 100%;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 9px; padding: 4px 8px; pointer-events: none;
+  border: 1px solid #a1865a; background: #282118f2; color: #ffe1a0; font: 12px/1.3 var(--b3-serif);
+}
+.b3-reserve-estimate small { flex-basis: 100%; text-align: center; color: #e4cba4; }

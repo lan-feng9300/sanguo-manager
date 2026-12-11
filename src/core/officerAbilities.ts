@@ -1,4 +1,5 @@
 import type { Hero } from './model'
+import { stars } from './model'
 import type { Arm } from './threeLaneBattle'
 
 export const ABILITIES = ['siege', 'protection', 'composure', 'mobility', 'endurance'] as const
@@ -47,8 +48,10 @@ export function officerAbilities(identity: string, rating: number, hero?: Hero):
     mobility: hero ? (hero.attrs.武勇 + hero.attrs.治政) / 2 : rating,
     endurance: hero ? (hero.attrs.统御 + hero.attrs.治政) / 2 : rating,
   }
+  const aptitudes = hero?.army && hero.army.role !== 'strategist' ? hero.army.aptitudes : undefined
   for (const ability of ABILITIES) {
-    const value = 60 + (baseline[ability] - 79) * 0.65 + (specialties[identity]?.[ability] ?? 0) + (hero?.battlePractice?.[ability] ?? 0)
+    const value = 60 + (baseline[ability] - 79) * 0.65 + (specialties[identity]?.[ability] ?? 0) +
+      (aptitudes?.[ability] ?? 0) + (hero?.battlePractice?.[ability] ?? 0)
     baseline[ability] = Math.round(Math.max(25, Math.min(100, value)) * 10) / 10
   }
   return baseline
@@ -56,4 +59,33 @@ export function officerAbilities(identity: string, rating: number, hero?: Hero):
 
 export function abilityFactor(value = 60, sensitivity = 0.006) {
   return 1 + (value - 60) * sensitivity
+}
+
+export function growthProfile(hero: Hero, identity: string) {
+  const baseline = officerAbilities(identity, hero.rating, hero)
+  const strengths = rankedAbilities(officerAbilities(identity, hero.rating, { ...hero, battlePractice: undefined }))
+  const elite = stars(hero.cap) === 7 ? (hero.cap >= 98 ? 4 : 3) : 0
+  const limits = { ...baseline }
+  strengths.forEach((ability, index) => {
+    const ceiling = Math.round(49 + hero.cap * 0.48 - index * 4)
+    const specialtyFloor = index < elite ? 95 : 0
+    limits[ability] = Math.min(100, Math.max(baseline[ability], ceiling, specialtyFloor))
+  })
+  return { rating: hero.rating, baseline, limits }
+}
+
+function rankedAbilities(values: Abilities) {
+  return [...ABILITIES].sort((left, right) => values[right] - values[left])
+}
+
+export function practiceRating(hero: Hero, current: Abilities) {
+  const profile = hero.fieldGrowth!
+  const weights = [0.32, 0.25, 0.19, 0.14, 0.10]
+  const gains = rankedAbilities(profile.baseline).reduce((sum, ability, index) =>
+    sum + Math.max(0, current[ability] - profile.baseline[ability]) * weights[index], 0)
+  return Math.round(Math.min(hero.cap, Math.max(hero.rating, profile.rating + gains * 2.2)) * 10) / 10
+}
+
+export function learningRate(age: number) {
+  return age <= 21 ? 1.15 : age <= 27 ? 1 : age <= 33 ? 0.85 : 0.7
 }

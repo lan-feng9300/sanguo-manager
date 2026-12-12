@@ -1,6 +1,6 @@
 import { distribute, fieldShares, matchingAllocation, transferredLosses } from './troopAllocation'
 import { Battle } from './battle'
-import { cityIncome, closeSeason, openingSupplies, drawOfficer, enlistment, firstWin, founding, nextAge, seasonAt, TERRITORIES, VISITS, type Dynasty, type Lord, type Visit } from './dynasty'
+import { cityIncome, termsForQuality, closeSeason, openingSupplies, drawOfficer, enlistment, firstWin, founding, nextAge, seasonAt, TERRITORIES, VISITS, type Dynasty, type Lord, type Visit } from './dynasty'
 import { RecordedBattle, type CareerClip } from './highlights'
 import { battleOfficerId, campaignOfficerId, completeCamp, initialCamp, type CampFormation } from './campFormation'
 import { defenderDoctrine, REHEARSAL_OPPONENTS, type RehearsalOpponentId } from './rehearsalOpponents'
@@ -9,7 +9,7 @@ import { IRON_WALL_REQUIREMENTS, ironWallRank, practiceFrom, fieldRating, type C
 import { ABILITIES, ABILITY_LABELS, fieldProfile, fieldUnit, growthProfile, learningRate, specialty, officerAbilities, officerBehavior, practiceRating, type Ability } from './officerAbilities'
 import { CAMP_SEATS, RECOVERY_COST, REST_STAMINA, courseOutlook, recoveryOutlook, type CampActivity, type CampAssignment, type TrainingChange, type TrainingResult } from './trainingCamp'
 import { summarizeForce } from './opponentIntel'
-import { chargeSilver, EXPEDITION_TARGET_PRICING, quoteScenario, type PriceRule } from './economy'
+import { chargeSilver, EXPEDITION_TARGET_PRICING, quoteScenario, newFinance, quoteBudget, type Budget, type Entry, type Finance, type PriceRule } from './economy'
 import { TOURNAMENT_FINISH, TOURNAMENT_ROUNDS, tournamentCity, tournamentSchedule, type Tournament } from './shortTournament'
 import type { BattleDecision, PursuitCapture } from './battleDecision'
 import { fillRecruitProfile, fitsRecruitFocus, RECRUIT_FOCUS, type RecruitFocus } from './recruiting'
@@ -66,6 +66,8 @@ export function fitForCamp(h: Hero, turn: number) {
     (h.army.role === 'strategist' || h.army.troops > 0)
 }
 export interface Result {
+  budget?: Budget
+  finance?: Finance
   won: boolean
   defense?: true
   tournamentRound?: number
@@ -171,8 +173,54 @@ export class Campaign {
     return this.dynasty?.rivals?.wei ?? '曹操'
   }
 
-  get turnIncome() {
-    return this.dynasty ? this.holdings * cityIncome(this.dynasty.lord) : 0
+  budgetFor(troops: number, targetId: string) {
+    const tax = this.dynasty ? this.holdings * cityIncome(this.dynasty.lord) : undefined
+    return quoteBudget(troops, this.marchGrain(troops), this.silver, this.grain, tax,
+      targetId === 'xin' || targetId.startsWith('cup-'), EXPEDITION_TARGET_PRICING[targetId])
+  }
+
+  private marchGrain(troops: number) {
+    return Math.ceil(troops * this.supplyPercent / 2000)
+  }
+
+  maxBudgetTroops(targetId: string, capacity: number, reservedSilver = 0) {
+    let lo = 0, hi = Math.floor(capacity)
+    while (lo < hi) {
+      const mid = lo + Math.ceil((hi - lo) / 2)
+      const q = this.budgetFor(mid, targetId)
+      if (q.affordable && !q.extraGrain && q.cash >= reservedSilver) lo = mid
+      else hi = mid - 1
+    }
+    return lo
+  }
+
+  reserveOfficer(targetId: string, officerId?: string) {
+    const d = this.dynasty
+    if (!d || this.inBattle || this.result && !this.result.stamped) return false
+    if (!officerId) {
+      delete d.reservation
+      return true
+    }
+    const city = this.cities.find(c => c.id === targetId && c.owner !== 'shu')
+    const officer = city && this.defenderPlan(city, true).find(h => h.id === officerId)
+    if (!officer) return false
+    d.reservation = { cityId: targetId, officerId, name: officer.name, quality: officer.stars }
+    return true
+  }
+
+  reservationTerms(silver: number) {
+    const d = this.dynasty
+    if (d?.reservation) return termsForQuality(d.reservation.quality, d.fame, silver, this.holdings, d.lord)
+  }
+
+  // Record actual transfers only. Aid and extra grain are memo entries, never cash income.
+  private post(entry: Entry, amount: number, result?: Result) {
+    if (!this.dynasty) return
+    for (const ledger of [this.dynasty.season.finance, result?.finance]) {
+      if (!ledger) continue
+      ledger[entry] += amount
+      ledger.closing = this.silver
+    }
   }
 
   get supplyPercent() {
@@ -260,6 +308,7 @@ export class Campaign {
   usedNames = new Set<string>()
   private battleTournamentRound?: number
   private expeditionPrep?: {
+    budget?: Budget
     troops: number
     grain: number
     silver: number
@@ -326,6 +375,9 @@ export class Campaign {
     const campaign = new Campaign(save.seed, true)
     for (const key of savedFields) {
       if (key in save.state) Object.assign(campaign, { [key]: save.state[key] })
+    }
+    if (campaign.dynasty && !campaign.dynasty.season.finance) {
+      campaign.dynasty.season.finance = { ...newFinance(campaign.silver), partial: true }
     }
     campaign.normalizeCampAssignments()
     campaign.target = campaign.cities.find((city) => city.id === save.targetId) ?? tournamentCity(save.targetId ?? '', campaign.northLord)
@@ -669,6 +721,7 @@ export class Campaign {
     const charge = chargeSilver(this.silver, cost)
     if (!charge.ok) return false
     this.silver = charge.balance
+    this.post(assignment.kind, cost)
     this.trained.push(h.id)
     h.trained = this.turn
     h.campUntil = dueTurn
@@ -809,6 +862,7 @@ export class Campaign {
       cup.results.length === 3 ? 'runner-up' : cup.results.length === 2 ? 'semifinalist' : 'first-round'
     cup.silverAwarded = { champion: 360, 'runner-up': 220, semifinalist: 100, 'first-round': 0, missed: 0 }[cup.finish]
     this.silver += cup.silverAwarded
+    this.post('prize', cup.silverAwarded, outcome === 'missed' ? undefined : this.result)
     this.log.unshift('荆襄短届演武 · ' + TOURNAMENT_FINISH[cup.finish] + ' · 奖银 ' + cup.silverAwarded + '。')
   }
 
@@ -1094,7 +1148,7 @@ export class Campaign {
     const weights = manual && matchingAllocation(deployment?.allocation, ordered.map(([id]) => id), requested)
     const custom = !!weights
     const allotment = manual ? fieldShares(committed, weights || troops) : distribute(committed, troops)
-    const supply = Math.ceil(committed * this.supplyPercent / 2000)
+    const supply = this.marchGrain(committed)
     const officers: Officer[] = ordered.map(([id, commander], index) => {
       const profile = fieldOfficer(commander)!
       const original = army.find((s) => s.id === id)
@@ -1128,10 +1182,10 @@ export class Campaign {
     const advisor = this.campOfficer(formation.advisor ?? 'liang')
     if (!advisor || advisor.army?.role !== 'strategist' || !fitForCamp(advisor, this.turn)) return
     const managed = formation.rules === 'manager'
-    const { officers, stamina, committed, supply } = this.musterThreeLane(ids, origin, managed, this.turn, cup ? {} : formation)
-    if (officers.length !== ids.length || this.grain < supply || officers.some(({ maxTroops }) => maxTroops < 1)) return
-    const silverCost = this.quoteExpeditionCost(committed, EXPEDITION_TARGET_PRICING[target.id])
-    const canPaySilver = chargeSilver(this.silver, silverCost).ok
+    const { officers, stamina, committed, supply: march } = this.musterThreeLane(ids, origin, managed, this.turn, cup ? {} : formation)
+    if (officers.length !== ids.length || this.grain < march || officers.some(({ maxTroops }) => maxTroops < 1)) return
+    const budget = this.budgetFor(committed, target.id)
+    const { cost: silverCost, affordable: canPaySilver, grain: supply } = budget
     const opponents = defense ? this.siegeAttackers() : this.defenderPlan(target, managed)
     const total = committed + (defense ? this.siege : target.soldiers)
     const setup: BattleSetup = {
@@ -1148,19 +1202,17 @@ export class Campaign {
       } }),
       advisor: { id: battleOfficerId(advisor.id), name: advisor.name, strategy: Math.round(55 + advisor.attrs.谋略 * 0.28) },
     }
-    return { setup, formation, stamina, committed, supply, silverCost, canPaySilver, target, origin,
+    return { setup, formation, stamina, committed, supply, silverCost, canPaySilver, budget, target, origin,
       tournamentRound: cup ? this.tournament!.results.length : undefined }
   }
 
-  startThreeLane(formation: Formation, targetId = 'wan') {
+  startThreeLane(formation: Formation, targetId = 'wan', allowGrain = false) {
     const plan = this.planThreeLane(formation, targetId)
-    if (!plan) return
-    const { setup, stamina, target, origin, committed, supply, silverCost, tournamentRound } = plan
-    const charge = chargeSilver(this.silver, silverCost)
-    if (!charge.ok) return
+    if (!plan?.canPaySilver || (plan.budget.extraGrain && !allowGrain)) return
+    const { setup, stamina, target, origin, committed, supply, budget, tournamentRound } = plan
     const Match = !this.rehearsal && formation.rules === 'manager' ? RecordedBattle : ThreeLaneBattle
     this.threeLaneBattle = new Match(EXPEDITION_SEED, formation, stamina, setup)
-    this.expeditionPrep = { troops: committed, grain: supply, silver: silverCost,
+    this.expeditionPrep = { troops: committed, grain: supply, silver: budget.paid, budget,
       previous: { origin: this.origin, target: this.target, result: this.result } }
     this.origin = origin
     this.target = target
@@ -1168,7 +1220,7 @@ export class Campaign {
     this.result = undefined
     origin.soldiers -= committed
     this.grain -= supply
-    this.silver = charge.balance
+    this.silver = budget.cash
     return this.threeLaneBattle
   }
 
@@ -1196,6 +1248,7 @@ export class Campaign {
   settleThreeLane() {
     const battle = this.threeLaneBattle, city = this.target, origin = this.origin
     if (!battle?.winner || !city || !origin || this.result) return this.result
+    const budget = this.dynasty && this.expeditionPrep?.budget
     this.expeditionPrep = undefined
     const won = battle.winner === 'shu'
     const tournamentRound = this.battleTournamentRound
@@ -1319,6 +1372,15 @@ export class Campaign {
       decision: battle.decision, statistics, pursuitCaptures: battle.pursuit?.captures, tournamentRound,
       ...(defense && { defense: true as const }),
     }
+    // The locked quote survives reloads on the captive screen. An unstarted retreat
+    // never reaches this point and therefore needs no reversing ledger entry.
+    if (budget) {
+      this.result.budget = budget
+      this.result.finance = newFinance(this.silver + budget.paid)
+      this.post('military', budget.paid, this.result)
+      this.post('aid', budget.aid, this.result)
+      this.post('extraGrain', budget.extraGrain, this.result)
+    }
     if (this.dynasty && won && !defense && !tournament) {
       this.result.returning = this.dynasty.stationed[city.id].filter(h => !captured.has(h.id))
       delete this.dynasty.stationed[city.id]
@@ -1393,6 +1455,7 @@ export class Campaign {
     if (action === 'recruit') {
       if (will < 80 || cost > this.silver || this.usedNames.has(h.name) || this.roster.some((officer) => officer.id === h.id)) return false
       this.silver -= cost
+      this.post('recruiting', cost, r)
       this.reserve[owner] += cost
       this.roster.push(h)
       this.usedNames.add(h.name)
@@ -1453,6 +1516,7 @@ export class Campaign {
       c.commander = this.dynasty ? '本城守军' : r.mvp.name
       this.log.unshift('克复' + c.name + '，新军入驻。')
       const d = this.dynasty
+      if (d?.reservation?.cityId === c.id) delete d.reservation
       if (d && r.returning) {
         const destination = refuge && d.stationed[refuge.id] || d.available
         destination.push(...r.returning)
@@ -1464,6 +1528,7 @@ export class Campaign {
         d.tickets[reward.tier] += reward.count
         d.fame += reward.fame
         this.silver += reward.silver
+        this.post('conquest', reward.silver, r)
         this.grain += reward.grain
         this.addCityTroops(c, reward.troops)
         d.lastReward = c.name + '初克 · 银 +' + reward.silver + ' · 粮 +' + reward.grain + ' · 兵 +' +
@@ -1484,15 +1549,30 @@ export class Campaign {
     this.battle = undefined
     this.threeLaneBattle = undefined
     this.battleTournamentRound = undefined
-    this.advanceTurn(r.engaged ?? this.lineup)
+    this.progressTurn(r.engaged ?? this.lineup, r)
     return true
   }
   dispersed = 0
   advanceTurn(fought: string[] = []) {
+    return this.progressTurn(fought)
+  }
+
+  private progressTurn(fought: string[], result?: Result) {
     if (this.inBattle || this.result && !this.result.stamped || (!this.threeLaneExpedition && this.south === 0)) return false
     if (this.nextTournamentRound?.turn === this.turn) this.finishTournamentRound('missed')
     const recovered = this.settleCamp(fought)
-    if (this.dynasty) this.silver += this.turnIncome
+    if (this.dynasty) {
+      if (result && !result.budget) {
+        // A pre-upgrade victory awaiting disposition finishes under the old cash rules.
+        const legacyIncome = this.holdings * cityIncome(this.dynasty.lord)
+        this.silver += legacyIncome
+        this.dynasty.season.finance = { ...newFinance(this.silver), partial: true }
+      } else {
+        const upkeep = Math.min(this.silver, (result?.budget ?? this.budgetFor(0, 'xin')).upkeep)
+        this.silver -= upkeep
+        this.post('upkeep', upkeep, result)
+      }
+    }
     this.turn++
     const d = this.dynasty
     if (d && seasonAt(this.turn) !== seasonAt(this.turn - 1)) {

@@ -1,4 +1,5 @@
 import { hero, heroStars, Random, type Hero } from './model'
+import { DYNASTY_PRICING, newFinance, type Finance } from './economy'
 import { battleOfficerId } from './campFormation'
 import { fillRecruitProfile } from './recruiting'
 import { officerAbilities } from './officerAbilities'
@@ -17,7 +18,7 @@ function lordProfile(seal: string, title: string, effect: string, bonus: Partial
 export const LORDS = {
   刘备: lordProfile('仁', '仁德', '招降所需声望 −20%', { fame: 15 }),
   曹操: lordProfile('才', '唯才是举', '招降安家费 −15%', { silver: 300 }),
-  孙权: lordProfile('业', '江东基业', '每旬城池收入 +15%', { silver: 200 }),
+  孙权: lordProfile('业', '江东基业', '每旬城池供给 +15%', { silver: 200 }),
   袁绍: lordProfile('众', '四世三公', '休整补兵上限每旬 +50 人', { troops: 800 }),
   马腾: lordProfile('骑', '西凉铁骑', '骑兵特训费用 −25%', { silver: 150 }),
   刘表: lordProfile('粮', '荆州富庶', '出征军粮消耗 −15%', { grain: 1200 }),
@@ -60,12 +61,13 @@ export function openingSupplies(lord: Lord) {
     fame: bonus.fame, youth: 1 + bonus.youth }
 }
 
-export const CITY_INCOME = 20
+export const CITY_INCOME = DYNASTY_PRICING.city
 export function cityIncome(lord: Lord) {
-  return lord === '孙权' ? CITY_INCOME * 115 / 100 : CITY_INCOME
+  return lord === '孙权' ? Math.round(CITY_INCOME * DYNASTY_PRICING.sunQuanPercent / 100) : CITY_INCOME
 }
 
 interface SeasonTotals {
+  finance?: Finance
   battles: number
   wins: number
   signings: number
@@ -73,8 +75,9 @@ interface SeasonTotals {
   casualties: string[]
 }
 
-export function seasonRecord(roster: Hero[]) {
+export function seasonRecord(roster: Hero[], silver: number) {
   return {
+    finance: newFinance(silver),
     battles: 0, wins: 0, signings: 0, recruits: 0, casualties: [] as string[],
     mvps: {} as Record<string, number>,
     baseline: Object.fromEntries(roster.map(h => [h.id, h.rating])),
@@ -82,6 +85,7 @@ export function seasonRecord(roster: Hero[]) {
 }
 
 export interface Dynasty {
+  reservation?: { cityId: string; officerId: string; name: string; quality: number }
   // Older saves use the original northern and eastern rulers.
   rivals?: { wei: Lord; wu: Lord }
   season: ReturnType<typeof seasonRecord>
@@ -168,9 +172,9 @@ export function founding(seed: number, lord: Lord, choice: string) {
         [0,0,0,50,59,74,86,93][quality], [0,0,0,68,77,86,93,98][quality], arms[i])
     })
   }
-  const { fame, youth } = openingSupplies(lord)
+  const { fame, youth, silver } = openingSupplies(lord)
   const dynasty: Dynasty = {
-    lord, rivals, fame, conquered: [], released: [], dry: 0, serial: 0, available, stationed, season: seasonRecord(roster),
+    lord, rivals, fame, conquered: [], released: [], dry: 0, serial: 0, available, stationed, season: seasonRecord(roster, silver),
     tickets: { youth, town: 0, county: 0, fort: 0, capital: 0 },
   }
   return { roster, dynasty }
@@ -202,8 +206,11 @@ export function drawOfficer(state: Dynasty, kind: Visit, rng: Random) {
 }
 
 export function enlistment(h: Hero, fame: number, silver: number, holdings: number, lord?: Lord) {
-  const quality = heroStars(h)
-  const base = [0,0,0,100,250,500,1200,2500][quality]
+  return termsForQuality(heroStars(h), fame, silver, holdings, lord)
+}
+
+export function termsForQuality(quality: number, fame: number, silver: number, holdings: number, lord?: Lord) {
+  const base = DYNASTY_PRICING.enlistment[quality]
   const cost = lord === '曹操' ? Math.ceil(base * 85 / 100) : base
   const threshold = quality >= 7 ? 100 : quality === 6 ? 40 : 0
   const required = lord === '刘备' ? threshold * 80 / 100 : threshold
@@ -233,6 +240,6 @@ export function closeSeason(d: Dynasty, roster: Hero[], season: number) {
     .map(entry => entry.name + ' +' + entry.delta.toFixed(1))
   d.review = { ...totals, season, growth, mvp: best ? best[0] + ' · ' + best[1] + ' 次' : '暂无',
     debuts: d.available.filter(h => h.age === 16).map(h => h.name) }
-  d.season = seasonRecord(roster)
+  d.season = seasonRecord(roster, totals.finance.closing)
   d.tickets.youth++
 }

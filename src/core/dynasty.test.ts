@@ -76,7 +76,7 @@ describe('群雄初起', () => {
     expect(g.silver).toBe(cash - 500)
     expect(g.stamp()).toBe(true)
     expect(g.dynasty!.tickets.town).toBe(1)
-    expect(g.silver).toBe(cash - 500 + firstWin('xiang', '刘备').silver + 2 * 20)
+    expect(g.silver).toBe(cash - 500 + firstWin('xiang', '刘备').silver - 10)
     expect(g.defenderPlan(g.target!, true)).toEqual([])
     expect(identities(g)).toHaveLength(before)
     g = reload(g)
@@ -101,7 +101,7 @@ describe('群雄初起', () => {
     const old = g.silver
     while (!g.result!.dealt) expect(g.dispose('release')).toBe(true)
     expect(g.stamp()).toBe(true)
-    expect([d.tickets.town, g.silver, d.fame]).toEqual([0, old + 2 * 20, 15])
+    expect([d.tickets.town, g.silver, d.fame]).toEqual([0, old - 10, 15])
     identities(g)
   })
 
@@ -318,7 +318,7 @@ describe('九位诸侯与经营特性', () => {
     expect(enlistment(g.roster[0], 79, 2500, 4, '刘备').eligible).toBe(false)
   })
 
-  it('每旬结算持有城池，孙权提高税收，孙坚与公孙瓒提高不同的首克奖励', () => {
+  it('城池供给抵扣费用，孙权提高供给，孙坚与公孙瓒提高不同的首克奖励', () => {
     for (const lord of ['孙权','孙坚','公孙瓒'] as const) {
       const g = start(lord)
       const silver = g.silver
@@ -327,13 +327,13 @@ describe('九位诸侯与经营特性', () => {
       expect(g.stamp()).toBe(true)
       expect(g.target!.soldiers).toBe(r.survivors + (lord === '公孙瓒' ? 750 : 450))
       const revenue = lord === '孙权' ? 46 : 40
-      expect(g.turnIncome).toBe(revenue)
-      expect(g.silver).toBe(silver + (lord === '孙坚' ? 360 : 300) + revenue)
+      expect(g.budgetFor(0, 'xin').tax).toBe(revenue)
+      expect(g.silver).toBe(silver + (lord === '孙坚' ? 360 : 300) - 77 - (lord === '孙权' ? 7 : 10))
       const saved = reload(g)
       expect(saved.stamp()).toBe(false)
       expect(saved.silver).toBe(g.silver)
       saved.advanceTurn()
-      expect(saved.silver).toBe(g.silver + revenue)
+      expect(saved.silver).toBe(g.silver)
     }
     const classic = new Campaign(207, true)
     const before = classic.silver

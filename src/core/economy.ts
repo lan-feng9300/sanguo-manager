@@ -6,6 +6,17 @@ export type PriceRule = {
   bands?: readonly PriceBand[]
 }
 
+// Founding campaign only. All silver amounts are integers after the final rounding.
+export const DYNASTY_PRICING = {
+  upkeep: 30,
+  city: 20,
+  sunQuanPercent: 115,
+  aidPercent: 50,
+  grainPerSilver: 10,
+  expedition: { bands: [{ upto: 2000, unit: 0 }, { upto: 4000, unit: 0.05 }, { unit: 0.08 }] },
+  enlistment: [0, 0, 0, 100, 250, 500, 1200, 2500],
+} as const
+
 export const ECONOMY_PRICING = {
   training: [{ base: 25 }, { base: 55 }, { base: 110 }, { base: 180 }],
   recovery: { base: 100 },
@@ -76,3 +87,42 @@ export function chargeSilver(balance: number, cost: number) {
   }
   return { ok: true as const, balance: balance - cost }
 }
+
+export function quoteBudget(troops: number, marchGrain: number, silver: number, grain: number,
+  localSupply: number | undefined, exempt: boolean, legacyRule?: PriceRule) {
+  const rates = DYNASTY_PRICING
+  const tax = localSupply ?? 0
+  const upkeep = localSupply === undefined ? 0 : Math.max(0, rates.upkeep - tax)
+  const raw = localSupply === undefined ? quoteScenario('expedition', troops, legacyRule)
+    : exempt ? 0 : quotePrice(rates.expedition, troops)
+  const aid = Math.min(Math.max(0, tax - rates.upkeep), Math.floor(raw * rates.aidPercent / 100))
+  const cost = raw - aid
+  const paid = Math.min(silver, cost)
+  const extraGrain = localSupply === undefined ? 0 : (cost - paid) * rates.grainPerSilver
+  const total = extraGrain + marchGrain
+  return { tax, upkeep, raw, aid, cost, paid, extraGrain, grain: total, cash: silver - paid,
+    affordable: total <= grain && (localSupply !== undefined || cost <= silver) }
+}
+
+export type Budget = ReturnType<typeof quoteBudget>
+export interface Finance {
+  opening: number
+  closing: number
+  conquest: number
+  prize: number
+  training: number
+  recovery: number
+  recruiting: number
+  military: number
+  upkeep: number
+  aid: number
+  extraGrain: number
+  partial?: boolean
+}
+
+export function newFinance(silver: number): Finance {
+  return { opening: silver, closing: silver, conquest: 0, prize: 0, training: 0, recovery: 0,
+    recruiting: 0, military: 0, upkeep: 0, aid: 0, extraGrain: 0 }
+}
+
+export type Entry = Exclude<keyof Finance, 'opening' | 'closing' | 'partial'>

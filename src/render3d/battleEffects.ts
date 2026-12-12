@@ -5,6 +5,8 @@ import {
 } from '../core/threeLaneBattle'
 import { disposeTree, type Stage } from './stage'
 import { groundHeight, laneCenter, seededRandom } from './terrain'
+import { CampBeacons } from './campBeacons'
+import type { FlagCapture } from './campSignals'
 import { OfficerEffects } from './officerEffects'
 
 const FIRE = THREE_LANE_RULES.strategy.fire
@@ -20,38 +22,39 @@ function texture(size: number, paint: (c: CanvasRenderingContext2D, size: number
   return map
 }
 
+function valueNoise(seed: number) {
+  const random = seededRandom(seed)
+  const grid = Array.from({ length: 16 * 16 }, random)
+  return (x: number, y: number) => {
+    const ix = Math.floor(x), iy = Math.floor(y)
+    const fx = x - ix, fy = y - iy
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy)
+    const row = (dy: number) => T.MathUtils.lerp(grid[((iy + dy) & 15) * 16 + (ix & 15)],
+      grid[((iy + dy) & 15) * 16 + ((ix + 1) & 15)], u)
+    return T.MathUtils.lerp(row(0), row(1), v)
+  }
+}
+
 function flame(variant: number) {
-  return texture(128, (c, s) => {
-    c.scale(s / 100, s / 100)
-    const tongues = (shift: number, scale: number) => {
-      c.beginPath()
-      c.moveTo(14 + shift, 97)
-      c.bezierCurveTo(1 + shift, 75, 26 + shift, 61, 25 + shift, 32 + variant * 4)
-      c.bezierCurveTo(30 + shift, 40, 37 + shift, 63, 38 + shift, 57)
-      c.bezierCurveTo(44 + shift, 39, 65 - variant * 6, 23, 54 + variant * 5, 3 + scale)
-      c.bezierCurveTo(78 + shift, 16 + scale, 73 + shift, 45, 72 + shift, 53)
-      c.bezierCurveTo(85 + shift, 47, 89 + shift, 47, 80 + shift, 27 + scale)
-      c.bezierCurveTo(104 + shift, 58, 96 + shift, 74, 77 + shift, 98)
-      c.closePath()
+  return texture(128, (c, size) => {
+    const noise = valueNoise(782 + variant * 53)
+    const frame = c.createImageData(size, size)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = x / size, h = 1 - y / size
+        const bend = (noise(u * 3, h * 6) - .5) * (.1 + h * .39)
+        const d = Math.abs(u - .5 + bend) * 2
+        const turbulence = noise((u + bend) * 8, h * 3) * .8 + noise(u * 23, h * 7) * .2
+        const heat = clamp01(1.05 - h - d * .61 + (turbulence - .5) * 1.12)
+        const i = (x + y * size) * 4
+        frame.data[i] = 255
+        frame.data[i + 1] = 34 + 217 * heat
+        frame.data[i + 2] = 7 + 160 * heat ** 3
+        frame.data[i + 3] = 255 * clamp01((heat - .15) * 3.2) * clamp01(h * 13) *
+          clamp01((1 - h) * 9) * clamp01((.5 - Math.abs(u - .5)) * 10)
+      }
     }
-    const hot = c.createLinearGradient(0, 99, 0, 5)
-    hot.addColorStop(0, '#fff1a600')
-    hot.addColorStop(0.13, '#fff3af')
-    hot.addColorStop(0.38, '#ffb753')
-    hot.addColorStop(0.7, '#f56a24db')
-    hot.addColorStop(1, '#b6320b75')
-    c.shadowColor = '#ff571d'
-    c.shadowBlur = 10
-    tongues(-3, variant * 2)
-    c.fillStyle = hot
-    c.fill()
-    c.shadowBlur = 0
-    c.translate(18, 26)
-    c.scale(0.64, 0.72)
-    c.globalAlpha = 0.58
-    tongues(0, 3)
-    c.fillStyle = '#ffdb76'
-    c.fill()
+    c.putImageData(frame, 0, 0)
   })
 }
 
@@ -80,16 +83,7 @@ function plume() {
 
 function mist(seed: number) {
   return texture(192, (c, size) => {
-    const random = seededRandom(seed)
-    const grid = Array.from({ length: 16 * 16 }, random)
-    const noise = (x: number, y: number) => {
-      const ix = Math.floor(x), iy = Math.floor(y)
-      const fx = x - ix, fy = y - iy
-      const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy)
-      const row = (dy: number) => T.MathUtils.lerp(grid[((iy + dy) & 15) * 16 + (ix & 15)],
-        grid[((iy + dy) & 15) * 16 + ((ix + 1) & 15)], u)
-      return T.MathUtils.lerp(row(0), row(1), v)
-    }
+    const noise = valueNoise(seed)
     const pixels = c.createImageData(size, size)
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
@@ -146,7 +140,7 @@ function bladeArc() {
   return new T.ShapeGeometry(arc, 16)
 }
 
-function glint() {
+function glint(halo = false) {
   return texture(96, (c, s) => {
     const gradient = c.createRadialGradient(s / 2, s / 2, 1, s / 2, s / 2, s / 2)
     gradient.addColorStop(0, '#fff')
@@ -155,6 +149,7 @@ function glint() {
     gradient.addColorStop(1, '#ffb95300')
     c.fillStyle = gradient
     c.fillRect(0, 0, s, s)
+    if (halo) return
     c.fillStyle = '#fff6d8e9'
     c.beginPath()
     c.moveTo(14, 46); c.lineTo(43, 43); c.lineTo(50, 7); c.lineTo(53, 43)
@@ -325,13 +320,16 @@ export class BattleEffects {
   private readonly random = seededRandom(381)
   private readonly plumes = plume()
   private readonly marchingDust = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({
-    map: this.plumes, color: 0xcbbaa1, transparent: true, depthWrite: false,
-  }), THREE_LANE_RULES.frontlineLimit * 2 * 3)
+    map: this.plumes, color: 0xe1bf8b, transparent: true, depthWrite: false,
+  }), THREE_LANE_RULES.frontlineLimit * 2 * 6)
   private readonly dustPuff = new T.Object3D()
   private readonly fogWisps = [mist(1541), mist(7601)]
   private readonly signals = { flank: signalTexture(true), enemy: signalTexture(false) }
   private readonly blade = bladeArc()
   private readonly flashes = glint()
+  private readonly halo = glint(true)
+  private readonly beacons: CampBeacons
+  private readonly firelight = new T.PointLight(0xff711e, 0, 6.8, 1.6)
   private readonly coals = scorchedEarth()
   private readonly flames = [0, 1, 2].map(flame)
   private readonly spellCues = { fire: cue('fire'), fog: cue('fog') }
@@ -341,6 +339,7 @@ export class BattleEffects {
   private readonly zoneArt = new Map<number, ZoneArt>()
   private readonly trails = new Map<string, Trail>()
   private timed: Timed[] = []
+  private conquest?: FlagCapture
 
   constructor(private stage: Stage) {
     this.officers = new OfficerEffects(this.root, stage, (effect) => this.addTimed(effect), this.flashes)
@@ -348,7 +347,8 @@ export class BattleEffects {
     this.marchingDust.frustumCulled = false
     this.marchingDust.count = 0
     this.marchingDust.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    this.root.add(this.marchingDust)
+    this.root.add(this.marchingDust, this.firelight)
+    this.beacons = new CampBeacons(this.root, this.flames, this.halo, this.plumes)
     for (const [lane, info] of Object.entries(LANE_INFO)) {
       const points = Array.from({ length: 39 }, (_, i) => {
         const x = (i / 38 * 2 - 1) * THREE_LANE_RULES.field.gateX
@@ -386,6 +386,15 @@ export class BattleEffects {
 
   event(event: BattleEvent, speed: number, game: ThreeLaneBattle) {
     switch (event.kind) {
+      case 'objective':
+        if (event.phase === 'flag') {
+          this.conquest = event
+          const gate = campGate(event.side === 'shu' ? 'wei' : 'shu')
+          this.wave('rally', gate, 0)
+          this.impact(gate, { x: Math.sign(gate.x), z: 0 }, true)
+          this.stage.shake()
+        }
+        break
       case 'signature':
         this.officers.signature(event, game)
         break
@@ -398,11 +407,13 @@ export class BattleEffects {
       case 'charge': {
         const legend = game.unit(event.unitId)?.stars === 7
         this.spark(event.at, false, event.heading, legend)
+        this.impact(event.at, event.heading)
         if (legend) this.wave(event.kind, event.at, Math.atan2(event.heading.z, event.heading.x))
         break
       }
       case 'flank': {
         this.spark(event.at, false, event.heading, true)
+        this.impact(event.at, event.heading)
         const rider = game.unit(event.unitId)
         if (!game.managed || event.from === event.to || !rider || !isCavalry(rider.arm)) {
           this.groundSignal(event.kind, event.at, Math.atan2(event.heading.z, event.heading.x))
@@ -438,14 +449,14 @@ export class BattleEffects {
     this.stage.camera.getWorldDirection(aim)
     const sign = event.side === 'shu' ? 1 : -1
     for (let i = 0; i < count; i++) {
-      const projectile = new Ribbon(13, event.gold ? 0xffce63 : 0xfff5de, event.gold ? 0.105 : 0.025, event.gold ? 1 : 0.76)
+      const projectile = new Ribbon(13, event.gold ? 0xffce63 : 0xffeac1, event.gold ? .126 : .043, event.gold ? 1 : .8)
       this.root.add(projectile.mesh)
       const offset = (count > 1 ? i / (count - 1) - 0.5 : 0) * (event.gold ? 3.8 : 2.5)
       const start = new T.Vector3(event.from.x + sign * 0.43, 0.73 + groundHeight(event.from.x, event.from.z), event.from.z + offset)
       const end = new T.Vector3(event.to.x + (this.random() - 0.5) * 0.63, 0.26 + groundHeight(event.to.x, event.to.z), event.to.z + offset * 0.65)
       const arch = start.distanceTo(end) * (event.gold ? 0.31 : 0.18) + 0.23 + this.random() * (event.gold ? 0.68 : 0.28)
       const flight = event.flight / speed
-      const delay = i / (count - 1) * 0.12
+      const delay = i / Math.max(1, count - 1) * .12
       if (event.gold && i === 0) this.officers.arrowImpact(event.to, flight)
       const head = event.gold ? this.sprite(this.flashes, 0xffe795, true) : undefined
       const samples = Array.from({ length: 13 }, () => new T.Vector3())
@@ -483,12 +494,46 @@ export class BattleEffects {
     return sprite
   }
 
+  // A low fan of soil at the collision point, followed by settling dust.
+  private impact(at: Point, heading: Point, gate = false) {
+    const count = gate ? 18 : 10
+    const cloud = new T.InstancedMesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({
+      map: this.plumes, color: gate ? 0xf0b265 : 0xcda270, transparent: true, depthWrite: false,
+    }), count)
+    const jets = Array.from({ length: count }, (_, i) => {
+      const theta = Math.atan2(heading.z, heading.x) + (i / count - .5) * (gate ? 6.28 : 4.5)
+      const speed = 1.8 + this.random() * (gate ? 4.4 : 2.2)
+      return { x: Math.cos(theta) * speed, z: Math.sin(theta) * speed, lift: .5 + this.random() * .86 }
+    })
+    cloud.frustumCulled = false
+    this.root.add(cloud)
+    const life = gate ? 1.38 : .76
+    this.addTimed({
+      life,
+      update: age => {
+        const u = age / life, distance = 1 - (1 - u) ** 3
+        cloud.material.opacity = (1 - u) ** 1.6 * .7
+        this.dustPuff.quaternion.copy(this.stage.camera.quaternion)
+        for (const [i, jet] of jets.entries()) {
+          const x = at.x + jet.x * distance, z = at.z + jet.z * distance
+          const size = (.54 + u * 2.4) * jet.lift
+          this.dustPuff.position.set(x, groundHeight(x, z) + .26 + u * jet.lift, z)
+          this.dustPuff.scale.set(size * 1.54, size, 1)
+          this.dustPuff.updateMatrix()
+          cloud.setMatrixAt(i, this.dustPuff.matrix)
+        }
+        cloud.instanceMatrix.needsUpdate = true
+      },
+      dispose: () => { cloud.removeFromParent(); cloud.material.dispose(); cloud.geometry.dispose(); cloud.dispose() },
+    })
+  }
+
   private spark(at: Point, ranged: boolean, heading: Point, heavy = false) {
     const offset = ranged ? 0 : (this.random() - 0.5) * 0.88
     const x = at.x - heading.z * offset, z = at.z + heading.x * offset
     const y = groundHeight(x, z) + (ranged ? 0.25 : 0.67)
     const burst = this.sprite(this.flashes, ranged ? 0xffd38a : 0xfff5de, true)
-    const size = ranged ? 0.47 : heavy ? 1.15 : 0.89
+    const size = ranged ? .6 : heavy ? 1.83 : 1.04
     burst.material.rotation = this.random() * Math.PI
     this.addTimed({
       life: 0.22,
@@ -660,20 +705,24 @@ export class BattleEffects {
     }
   }
 
-  private updateOpeningDust(game: ThreeLaneBattle) {
-    const dust = this.marchingDust, seconds = game.elapsed
+  private updateMarchingDust(game: ThreeLaneBattle, seconds: number) {
+    const dust = this.marchingDust
     dust.count = 0
-    if (seconds <= 0 || seconds >= THREE_LANE_RULES.opening.approachSeconds) return
-    dust.material.opacity = Math.min(1, seconds * 2.5, THREE_LANE_RULES.opening.approachSeconds - seconds) * 0.45
+    if (seconds <= 0 || game.winner) return
+    dust.material.opacity = Math.min(1, seconds * 2.5) * .36
     this.dustPuff.quaternion.copy(this.stage.camera.quaternion)
     for (const [i, s] of game.squads.entries()) {
-      if (!s.moving || s.state !== 'frontline') continue
-      for (let file = 0; file < 3; file++) {
-        const phase = (seconds * 1.14 + file / 3 + i * 0.27) % 1
-        const x = s.x - s.heading.x * (1.05 + phase * 1.5), z = s.z + (file - 1) * 0.83
-        const size = Math.sin(phase * Math.PI) * (0.92 + phase)
-        this.dustPuff.position.set(x, groundHeight(x, z) + phase * 0.47 + 0.12, z)
-        this.dustPuff.scale.set(size * 1.55, size * 0.58, 1)
+      if (!s.troops || (!s.moving && !s.fighting) || s.state === 'reserve' || s.state === 'resting' || s.state === 'captured' || s.state === 'defeated') continue
+      const mounted = isCavalry(s.arm), count = s.moving ? 6 : 3
+      for (let file = 0; file < count && dust.count < dust.instanceMatrix.count; file++) {
+        const phase = (seconds * (mounted ? 1.04 : .71) + file / count + i * .27) % 1
+        const back = s.moving ? 1.05 + phase * (mounted ? 3.15 : 2.22) : -.65
+        const across = (file % 3 - 1) * .97 + .3 * Math.sin(i + file * 6.8)
+        const x = s.x - s.heading.x * back - s.heading.z * across + phase * .3
+        const z = s.z - s.heading.z * back + s.heading.x * across
+        const size = Math.sin(phase * Math.PI) * (1.53 + phase) * (!s.moving ? .58 : mounted ? 1.26 : 1)
+        this.dustPuff.position.set(x, groundHeight(x, z) + phase * .68 + .13, z)
+        this.dustPuff.scale.set(size * 1.59, size * .79, 1)
         this.dustPuff.updateMatrix()
         dust.setMatrixAt(dust.count++, this.dustPuff.matrix)
       }
@@ -693,6 +742,7 @@ export class BattleEffects {
     const local = seededRandom(zone.id * 2541)
     const fire = zone.spell === 'fire'
     const boundary = fire ? undefined : radiate(FOG.radius, 0xb4cfcb, 0.048)
+    let glow: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial> | undefined
     if (boundary) {
       const positions = boundary.geometry.attributes.position
       for (let i = 0; i < positions.count; i++) {
@@ -708,15 +758,19 @@ export class BattleEffects {
         new T.MeshBasicMaterial({ map: this.coals, color: 0xc28f68, transparent: true, opacity: 0.81, depthWrite: false }))
       stain.position.y = 0.095
       stain.rotation.y = -FIRE.angle
-      scorable.add(stain)
+      glow = new T.Mesh(new T.PlaneGeometry(FIRE.halfLength * 2.95, 5.5).rotateX(-Math.PI / 2),
+        new T.MeshBasicMaterial({ map: this.halo, color: 0xff6c14, transparent: true, depthWrite: false, blending: T.AdditiveBlending }))
+      glow.rotation.y = -FIRE.angle
+      glow.position.y = .135
+      scorable.add(stain, glow)
       for (let i = 0; i < 31; i++) {
         const along = (i / 30 - 0.5) * FIRE.halfLength * 2
         const across = (local() - 0.5) * 0.84
         const x = along * Math.cos(FIRE.angle) - across * Math.sin(FIRE.angle)
         const z = along * Math.sin(FIRE.angle) + across * Math.cos(FIRE.angle)
-        const height = 0.64 + local() * 1.57
-        const tile = new T.Mesh(new T.PlaneGeometry(0.62 + local() * 0.46, 1).translate(0, 0.49, 0),
-          new T.MeshBasicMaterial({ color: new T.Color().setRGB(1.83, 1.5, 1.1), map: this.flames[i % 3], transparent: true, depthWrite: false, side: T.DoubleSide }))
+        const height = 1.16 + local() * 1.92
+        const tile = new T.Mesh(new T.PlaneGeometry(.91 + local() * .68, 1).translate(0, 0.49, 0),
+          new T.MeshBasicMaterial({ color: new T.Color().setRGB(2.25, 1.26, .78), map: this.flames[i % 3], transparent: true, depthWrite: false, side: T.DoubleSide }))
         tile.position.set(x, groundHeight(zone.point.x + x, zone.point.z + z) - y + 0.04, z)
         tile.rotation.y = (local() - 0.5) * 1.9
         scorable.add(tile)
@@ -751,10 +805,16 @@ export class BattleEffects {
         scorable.visible = t >= 0
         if (!scorable.visible) return
         const fade = Math.min(clamp01(t * 6 + 0.19), clamp01((zone.endTick - tick) * BATTLE_STEP * 2.7))
-        if (boundary) boundary.material.opacity = fade * 0.31
+        if (boundary) boundary.material.opacity = fade * .53
+        if (glow) {
+          glow.material.opacity = fade * (.86 + .13 * Math.sin(t * 16))
+          // Reuse one local light so spell casts don't recompile all lit shaders.
+          this.firelight.position.set(zone.point.x, y + 1.62, zone.point.z)
+          this.firelight.intensity = fade * (14 + 2.1 * Math.sin(t * 14))
+        }
         for (const { p, phase, height } of fireParts) {
           p.scale.y = fade * height * (0.84 + 0.17 * Math.sin(t * 13 + phase) + 0.06 * Math.cos(t * 21 + phase))
-          p.rotation.z = 0.11 + 0.15 * Math.sin(t * 7.6 + phase)
+          p.rotation.z = -.14 + .19 * Math.sin(t * 7.6 + phase)
           p.material.opacity = fade * (0.74 + Math.sin(t * 9 + phase) * 0.2)
         }
         for (const { p, x, z, k, size } of smoke) {
@@ -762,22 +822,22 @@ export class BattleEffects {
           const opacity = Math.sin(f * Math.PI) * fade
           if (fire) {
             const cloud = 0.89 + size * 0.96 + f * 1.25
-            p.position.set(x + f * 0.73, 0.78 + f * 2.7, z + Math.sin(t * 1.2 + k * 12) * 0.32)
+            p.position.set(x + f * f * 2.45, 1.04 + f * 3.36, z + Math.sin(t * 1.2 + k * 12) * 0.32)
             p.scale.set(cloud * 1.52, cloud * 0.87, 1)
-            p.material.opacity = opacity * 0.61
+            p.material.opacity = opacity * .48
           } else {
             const dx = x + (f - 0.5) * (2.3 + size), dz = z + Math.sin(t * 0.62 + k * 12) * 0.34
             const floor = groundHeight(zone.point.x + dx, zone.point.z + dz) - y
             p.position.set(dx, floor + 0.22 + size * 0.58 + f * 0.2, dz)
             p.scale.set(3.55 + size * 1.48 + f * 0.52, 0.96 + size * 0.82, 1)
-            p.material.opacity = opacity * (0.36 + size * 0.17)
+            p.material.opacity = opacity * (.47 + size * .22)
           }
         }
         for (const { p, x, z, k } of embers) {
           const progress = (t * 0.69 + k) % 1
           p.position.set(x + progress * 0.56, progress * 2.6 + 0.36, z + Math.cos(t * 5 + k * 12) * 0.16)
           p.material.opacity = (1 - progress) * fade
-          p.scale.set(0.089, 0.15, 1)
+          p.scale.set(.14, .23, 1)
         }
       },
       dispose: () => {
@@ -791,9 +851,13 @@ export class BattleEffects {
     }
   }
 
-  update(game: ThreeLaneBattle, dt: number, nextTick: number) {
+  update(game: ThreeLaneBattle, dt: number, nextTick: number, pressure?: readonly number[]) {
     this.officers.update(game)
-    this.updateOpeningDust(game)
+    const seconds = game.elapsed + nextTick * BATTLE_STEP
+    if (this.conquest) this.stage.updateCampFlags(seconds, this.conquest)
+    this.beacons.update(this.stage.camera, seconds, dt, pressure, this.conquest)
+    this.firelight.intensity = 0
+    this.updateMarchingDust(game, seconds)
     this.updateTrails(game, dt)
     this.gateMark.visible = !!game.pursuit && !game.winner
     if (this.gateMark.visible && game.pursuit) {
@@ -830,6 +894,9 @@ export class BattleEffects {
 
   reset() {
     this.officers.reset()
+    this.conquest = undefined
+    this.beacons.reset()
+    this.stage.updateCampFlags(0)
     this.timed.forEach((effect) => effect.dispose())
     this.timed = []
     this.trails.forEach(({ lines }) => lines.forEach((line) => line.dispose()))
@@ -843,7 +910,6 @@ export class BattleEffects {
   dispose() {
     this.reset()
     this.officers.dispose()
-    this.marchingDust.dispose()
     disposeTree(this.root)
     this.root.removeFromParent()
     this.plumes.dispose()
@@ -851,6 +917,7 @@ export class BattleEffects {
     Object.values(this.signals).forEach((map) => map.dispose())
     this.blade.dispose()
     this.flashes.dispose()
+    this.halo.dispose()
     this.coals.dispose()
     this.flames.forEach((t) => t.dispose())
   }

@@ -6,6 +6,7 @@ import {
 import { BattleAudio } from '../audio/battleAudio'
 import { unlock } from '../audio/sfx'
 import { ArmyRenderer } from './armyRenderer'
+import { laneProgress, gatePressure } from './campSignals'
 import { BattleEffects } from './battleEffects'
 import { FieldTactics } from './fieldTactics'
 import { Stage } from './stage'
@@ -398,7 +399,7 @@ export class BattleController {
       occupied.push({ x: x - width / 2 - 3, y: y - height / 2 - 2, width: width + 6, height: height + 4 })
     }
     for (const lane of LANES) placeLabel(this.terrainLabels.get(lane), {
-      x: -FIELD.gateX - 0.9, z: LANE_INFO[lane].z + (lane === 'mid' ? 3.6 : 1.25),
+      x: -FIELD.gateX - 0.9, z: LANE_INFO[lane].z + (lane === 'mid' ? 3.6 : lane === 'bot' ? -.25 : 1.25),
     })
     for (const [edge, label] of this.raidEntrances ?? []) placeLabel(label, raidEntrance(edge))
     const onApproach = this.game.elapsed < THREE_LANE_RULES.opening.approachSeconds
@@ -412,15 +413,18 @@ export class BattleController {
       }
       occupied.push({ x: left, y: far, width: right - left, height: near - far })
     }
-    if (onApproach) {
-      for (const side of ['shu', 'wei'] as const) {
-        const gate = campGate(side)
-        keepClear(gate, groundHeight(gate.x, gate.z), 0.8, 1.5, 2.8)
+    for (const side of ['shu', 'wei'] as const) {
+      const gate = campGate(side)
+      keepClear(gate, groundHeight(gate.x, gate.z), .8, 1.5, 2.8)
+      const flag = this.stage.mainStandards.get(side)
+      if (flag && this.game.decision?.objective?.kind === 'flag' && this.game.decision.winner !== side) {
+        keepClear(flag, flag.y, 1, .38, 2.12)
       }
-      for (const s of this.game.squads) {
-        const center = this.army.center(s.id)
-        if (center) keepClear(center, center.y, 1.48, 1.3, 0.75)
-      }
+    }
+    for (const s of this.game.squads) {
+      const center = this.army.center(s.id)
+      if (center && s.stars >= 7) keepClear(center, center.y, 1.36, 1.18, 2.24)
+      else if (center && onApproach) keepClear(center, center.y, 1.48, 1.3, 1.04)
     }
     for (const [id, mark] of this.fieldTactics?.units ?? []) {
       if (mark !== 'target' && mark !== 'pressured' && mark !== 'collapsed') continue
@@ -518,13 +522,13 @@ export class BattleController {
     for (const label of labels) {
       const width = label.node.offsetWidth, height = label.node.offsetHeight
       let placed = false
-      for (const row of [0, 1, 2, -1]) {
+      for (const row of [0, 1, 2, -1, -2, 3]) {
         const rise = row * (height + 5)
         for (const column of [0, -0.5, 0.5, -1, 1]) {
           const x = Math.max(5, Math.min(w - width - 5, label.center + width * (column - 0.5)))
           const area = { x, y: label.bottom - rise - height - 12, width, height: height + 15 }
           if (area.y < top - 8 || area.y + area.height > bottom ||
-            occupied.some((box) => box !== label.owner && overlaps(area, box))) continue
+            occupied.some((box) => (box !== label.owner || row < 0) && overlaps(area, box))) continue
           label.node.style.left = 'calc(50% + ' + Math.round(x + width / 2 - label.center) + 'px)'
           label.node.style.bottom = 'calc(100% + ' + (1 + rise) + 'px)'
           occupied.push(area)
@@ -533,6 +537,8 @@ export class BattleController {
         }
         if (placed) break
       }
+      // The side portrait still announces the skill on a crowded field.
+      label.node.style.visibility = placed ? '' : 'hidden'
     }
   }
 
@@ -637,7 +643,8 @@ export class BattleController {
       this.effects.event(event, this.speed, this.game)
       this.audio.event(event, this.game)
     }
-    this.audio.update(this.game)
+    const progress = laneProgress(this.game)
+    this.audio.update(this.game, progress && gatePressure(Math.max(...progress.map(Math.abs))))
     if (this.selected && !this.available(this.selected)) this.cancel()
     else if (this.selected && this.pointer) {
       const { x, y } = this.pointer
@@ -646,7 +653,7 @@ export class BattleController {
     if (!this.selected && this.hint && now >= this.hintUntil) this.hint = ''
     this.army.update(this.game, frameTime || BATTLE_STEP, this.visualTime, this.fieldTactics?.units, this.started)
     if (this.hoverGround) this.updateHover()
-    this.effects.update(this.game, frameTime, this.carry / BATTLE_STEP)
+    this.effects.update(this.game, frameTime, this.carry / BATTLE_STEP, progress)
     this.positionPlates()
     this.stage.render(this.visualTime)
     if (this.playtest) this.publishLayout()

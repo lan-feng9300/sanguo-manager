@@ -10,6 +10,7 @@ import type { BattleController, Command, SkillCall } from '../render3d/battle3dC
 import type { FieldMark, FieldTactics, LaneMark } from '../render3d/fieldTactics'
 import type { Stage } from '../render3d/stage'
 import { loadArmyAssets, type ArmyAssets } from '../render3d/unitAssets'
+import { gatePressure } from '../render3d/campSignals'
 import { officerPortrait } from '../render3d/officerPortraits'
 import { CampName } from './CampFace'
 import './battle3d.css'
@@ -131,7 +132,8 @@ function Strength({ game, tactics, revealEnemy }: { game?: ThreeLaneBattle; tact
               !gate.advancing ? gate.lead + '固守 · 未到门' :
               Math.abs(progress ?? 0) >= 70 ? gate.lead + '未到门 · 余' + (Math.ceil(gate.distance * 10) / 10).toFixed(1) : '')
             return (
-              <div key={lane} title={label + ' · ' + (gateText || status || (game?.friendlyName ?? '蜀') + '军优势 ' + Math.round(score) + '%')}>
+              <div key={lane} data-pressure={captured ? 'captured' : game?.takingOrders ? gatePressure(progress) : undefined}
+                data-advancing={progress ? progress > 0 ? 'shu' : 'wei' : undefined} title={label + ' · ' + (gateText || status || (game?.friendlyName ?? '蜀') + '军优势 ' + Math.round(score) + '%')}>
                 <span>{label}</span>
                 {progress !== undefined
                   ? <small className="b3-objective-number">{progress ? (progress > 0 ? (game?.friendlyName ?? '蜀') + ' ' : game?.enemyName + ' ') + (Math.abs(progress) < 1 ? '<1' : Math.floor(Math.abs(progress))) : '交锋 0'}</small>
@@ -322,7 +324,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
           assets.dispose()
           return
         }
-        stage = new Stage(host.current!, assets.terrain, assets.woodland)
+        stage = new Stage(host.current!, assets, initialBattle)
         pictorial.current = assets
         controller.current = new BattleController(stage, assets, refresh, plates.current, terrainLabels.current, initialBattle, autoOpening, raidEntrances.current, createBattle)
         refresh()
@@ -369,6 +371,8 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
   }
 
   const phase = !ctrl?.started ? (ctrl && autoOpening ? 'opening' : 'ready') : game?.winner ? 'finished' : game?.pursuit ? 'pursuit' : 'battle'
+  const flag = game?.decision?.objective?.kind === 'flag' ? game.decision.objective : undefined
+  const lead = flag?.gates?.find(g => g.lane === flag.lane)?.lead
   const revealEnemy = !initialBattle || !!ctrl?.started
   const tactics = ctrl?.fieldTactics
   const eye = game && ctrl?.eye && !tactics?.quietSkill(ctrl.eye.unitId, game) ? ctrl.eye : undefined
@@ -427,7 +431,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
 
       <aside className="b3-eyes" aria-label="七星名将绝活">
         {eye && (
-          <div className={'b3-eye ' + eye.side} key={eye.key} data-hero={eye.unitId} data-skill={eye.skill}>
+          <div className={'b3-eye ' + eye.side} key={eye.key} data-hero={eyeOfficer?.identity ?? eye.unitId} data-skill={eye.skill}>
             <span className="b3-eye-crop">{eyePortrait ? <img src={eyePortrait} alt="" /> : <PortraitArt name={eye.name}
               fallback={eyeOfficer && fallbackArt(pictorial.current, eyeOfficer)} />}</span>
             <span className="b3-eye-legend"><small>★7 {eye.name}</small><strong>{eye.title}</strong></span>
@@ -467,10 +471,20 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
       {error || !game ? <div className="b3-center-status" role={error ? 'alert' : 'status'}>
         {error || '三军正在列阵'}{error && onExit && <button type="button" onClick={onExit}>返回中军大帐</button>}
       </div> : null}
+      {phase === 'pursuit' && flag?.lane && game?.decision && game.elapsed - game.decision.time < 2.4 && (
+        <div className="b3-flag-call" role="status" data-side={game.decision.winner}>
+          <small>{LANE_INFO[flag.lane].label}{lead && ' · ' + lead}</small>
+          <strong>{game.decision.winner === 'shu' ? '破营夺旗' : '营门失守'}</strong>
+        </div>
+      )}
       {game?.winner && (
-        <section className="b3-result" role="status" data-battle-hud>
+        <section className="b3-result" role="status" data-outcome={game.winner} data-battle-hud>
           <div>
-            <strong>{game.sideName(game.winner)}军得胜</strong>
+            <header className="b3-verdict">
+              <span aria-hidden="true">{game.winner === 'shu' ? '胜' : '败'}</span>
+              <strong>{game.sideName(game.winner)}军得胜</strong>
+              {flag?.lane && <small>{LANE_INFO[flag.lane].label} · {lead}夺旗</small>}
+            </header>
             {game.decision && <BattleExplanation compact decision={game.decision} captures={game.pursuit?.captures} />}
           </div>
           <div className="b3-result-actions">

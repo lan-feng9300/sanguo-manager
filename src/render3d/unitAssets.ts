@@ -18,8 +18,6 @@ const sheets: Record<Arm, Sheet> = {
   spearCavalry: 'cavalry',
 }
 
-export const FIELD_PAINTING = '/art/battlefield-plain.jpg'
-
 async function readImage(url: string) {
   const img = new Image()
   img.src = url
@@ -85,6 +83,8 @@ function cutout(img: HTMLImageElement) {
 }
 
 export async function loadArmyAssets() {
+  const landscape = Promise.all(['jingxiang-ground.jpg', 'jingxiang-dusk.jpg', 'woodland.webp']
+    .map(file => readImage('/art/battle3d/' + file).catch(() => undefined)))
   const results = await Promise.allSettled((Object.keys(files) as Sheet[]).map(async (sheet) => {
     const canvas = cutout(await readImage('/art/units/' + files[sheet] + '.jpg'))
     const map = new T.CanvasTexture(canvas)
@@ -95,13 +95,9 @@ export async function loadArmyAssets() {
   const available = results.flatMap((r) => r.status === 'fulfilled' ? [r.value] : [])
   const fallback = available[0]
   if (!fallback) throw new Error('兵种画册无法载入')
-  const [terrain, woodland] = await Promise.all([
-    readImage(FIELD_PAINTING).catch(() => undefined),
-    readImage('/art/battle3d/woodland.webp').catch(() => undefined),
-  ])
+  const [terrain, sky, woodland] = await landscape
   return {
-    terrain,
-    woodland,
+    terrain, sky, woodland,
     sprite(arm: Arm) {
       return available.find((art) => art.sheet === sheets[arm]) ?? fallback
     },

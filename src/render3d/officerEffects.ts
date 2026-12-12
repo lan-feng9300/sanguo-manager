@@ -319,16 +319,16 @@ export class OfficerEffects {
     }
   }
 
-  private pierce(e: SignatureEvent) {
+  private pierce(e: SignatureEvent, identity: string) {
     const target = e.targets[0]?.at ?? e.at
-    const silverDragon = e.unitId === 'zhao-yun'
+    const silverDragon = identity === 'zhao-yun'
     const length = silverDragon ? 7.8 : 6
     const thickness = silverDragon ? 1.45 : 1.08
     const fade = silverDragon ? 0.7 : 0.42
     const life = 0.4 + fade
     const dir = e.heading
     const start = { x: target.x - dir.x * length * 0.62, z: target.z - dir.z * length * 0.62 }
-    const warm = e.unitId === 'ma-chao'
+    const warm = identity === 'ma-chao'
     const pos: number[] = [],
       uv: number[] = [],
       indices: number[] = []
@@ -477,7 +477,7 @@ export class OfficerEffects {
         this.roar(e, game)
         break
       case 'pierce':
-        this.pierce(e)
+        this.pierce(e, caster.identity ?? caster.id)
         break
       case 'glaive':
       case 'command':

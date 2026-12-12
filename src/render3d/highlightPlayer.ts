@@ -1,5 +1,5 @@
 import { Vector3, MathUtils } from 'three'
-import { BATTLE_STEP, ThreeLaneBattle, type Squad, type Stance } from '../core/threeLaneBattle'
+import { BATTLE_STEP, campGate, ThreeLaneBattle, type Squad, type Stance } from '../core/threeLaneBattle'
 import type { CareerClip } from '../core/highlights'
 import { ArmyRenderer } from './armyRenderer'
 import { BattleEffects } from './battleEffects'
@@ -10,10 +10,11 @@ import type { ArmyAssets } from './unitAssets'
 // No campaign, controller, AI turns, commands or settlement participate in playback.
 export class ReplayField extends ThreeLaneBattle {
   private readonly stances = new Map<string, Stance>()
+  pressure?: number[]
   private index = 0
   constructor(readonly clip: CareerClip) {
     super(0, { starters: clip.officers.filter(o => o.side === 'shu').map(o => o.id), reserves: [], rules: 'manager' },
-      {}, { officers: clip.officers, city: clip.city, enemyName: '', morale: 100, advisor: { id: '', name: '', strategy: 0 } })
+      {}, { officers: clip.officers, city: clip.city, friendlyName: clip.friendlyName, enemyName: clip.enemyName ?? '魏', morale: 100, advisor: { id: '', name: '', strategy: 0 } })
   }
   override get elapsed() { return this.tick * BATTLE_STEP }
   override get takingOrders() { return false }
@@ -27,6 +28,7 @@ export class ReplayField extends ThreeLaneBattle {
     while (samples[this.index + 1]?.tick <= tick) this.index++
     const first = samples[this.index], next = samples[this.index + 1] ?? first
     const f = MathUtils.clamp((tick - first.tick) / Math.max(1, next.tick - first.tick), 0, 1)
+    this.pressure = first.progress
     this.zones.splice(0, this.zones.length, ...first.zones)
     this.squads.forEach((s, i) => {
       const a = first.poses[i], b = next.poses[i]
@@ -71,7 +73,7 @@ export class HighlightPlayer {
     this.field = new ReplayField(clip)
     this.start = this.tick = clip.samples[0].tick
     this.end = clip.samples.at(-1)!.tick
-    this.stage = new Stage(host, assets.terrain, assets.woodland)
+    this.stage = new Stage(host, assets, this.field)
     try {
       this.army = new ArmyRenderer(this.stage, this.field, assets)
       this.effects = new BattleEffects(this.stage)
@@ -87,24 +89,39 @@ export class HighlightPlayer {
     const a = this.army.center(actor.id)
     const b = this.clip.target ? this.army.center(this.clip.target) : undefined
     const focus = a ?? b
+    // Hold the captured camp even after the lead squad moves on in pursuit.
+    // The camera eases toward the gate just before the recorded crossing.
+    const flag = this.clip.title === '破营夺旗'
+    const pan = flag ? MathUtils.smoothstep((this.tick - this.clip.tick) * BATTLE_STEP, -1.6, .92) : 0
+    const sign = actor.side === 'shu' ? 1 : -1
     if (focus) {
       this.desired.copy(focus)
       if (a && b) this.desired.lerp(b, 0.46)
       this.desired.y = 0.7
-      if (this.clip.title === '破营夺旗') this.desired.x += 1
+    }
+    if (flag) {
+      const gate = campGate(sign > 0 ? 'wei' : 'shu')
+      const blend = focus ? .23 + .69 * pan : 1
+      this.desired.x = MathUtils.lerp(this.desired.x, gate.x + sign * .9, blend)
+      this.desired.z = MathUtils.lerp(this.desired.z, gate.z, blend)
+      this.desired.y = 1.22 + pan * .32
     }
     const distance = MathUtils.clamp(15 + (a && b ? a.distanceTo(b) * 0.95 : 1), 16, 36)
     const smooth = this.zoom ? 1 - Math.exp(-dt * 6) : 1
     this.zoom = MathUtils.lerp(this.zoom, distance, smooth)
     this.aim.lerp(this.desired, smooth)
     const { camera } = this.stage
-    camera.position.set(this.aim.x - 0.13 * this.zoom, this.aim.y + 0.62 * this.zoom, this.aim.z + 0.78 * this.zoom)
+    const yaw = flag ? sign * (.21 + pan * .19) : .13
+    const pitch = flag ? .56 - pan * .09 : .64
+    const radius = this.zoom * Math.cos(pitch)
+    camera.position.set(this.aim.x - radius * Math.sin(yaw), this.aim.y + this.zoom * Math.sin(pitch),
+      this.aim.z + radius * Math.cos(yaw))
     camera.lookAt(this.aim)
     camera.updateMatrixWorld()
     const positions = [a, b].map(at => {
       if (!at) return
       this.project.copy(at)
-      this.project.y += 2.9
+      this.project.y += 3.35
       this.project.project(camera)
       return { x: 50 + 50 * this.project.x, y: 50 - 50 * this.project.y }
     })
@@ -134,7 +151,7 @@ export class HighlightPlayer {
       }
       this.army.update(this.field, dt, this.field.elapsed)
       this.follow(dt)
-      this.effects.update(this.field, dt, 0)
+      this.effects.update(this.field, dt, 0, this.field.pressure)
       this.stage.render(this.field.elapsed)
       const ended = this.tick >= this.end
       if (now >= this.nextLabel || ended) {

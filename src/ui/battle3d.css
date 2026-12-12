@@ -17,7 +17,7 @@ main.b3-shell {
   flex-direction: column;
   margin: 0;
   padding: 0;
-  background: #554833 url('/art/battlefield-plain.jpg') center 53% / cover no-repeat;
+  background: #554833 url('/art/battle3d/jingxiang-dusk.jpg') center / cover no-repeat;
   color: #f4e6cb;
   color-scheme: dark;
   font: 14px/1.35 "PingFang SC", "Microsoft Yahei", system-ui, sans-serif;
@@ -55,8 +55,8 @@ main.b3-shell {
 .b3-light {
   pointer-events: none;
   background:
-    linear-gradient(180deg, #1a19173d, transparent 19%, transparent 73%, #130f095c 100%),
-    radial-gradient(ellipse at 51% 44%, transparent 39%, #31221126 77%, #100e0b6e 100%);
+    linear-gradient(180deg, #17182333, transparent 12%, transparent 73%, #130f095c 100%),
+    radial-gradient(ellipse at 51% 44%, transparent 39%, #251f1a12 77%, #100e0b54 100%);
 }
 .b3-header {
   position: absolute;
@@ -1168,10 +1168,70 @@ main.b3-shell {
 .b3-rear .b3-transfer button { padding: 5px 12px; }
 .b3-shell .b3-result {
   top: calc((100vh - var(--b3-deck-h) + 124px) / 2); transform: translate(-50%, -50%);
-  width: min(770px, 94vw); max-height: calc(100vh - var(--b3-deck-h) - 136px);
-  overflow: auto; background: #191b16fa; z-index: 6;
+  width: min(814px, 94vw); max-height: calc(100vh - var(--b3-deck-h) - 136px);
+  overflow: auto; z-index: 6;
+  background: radial-gradient(ellipse at top left, #5441288a, transparent 61%),
+    linear-gradient(121deg, #1f231ffb, #141915fc);
+  border: 1px solid #caaa70;
+  box-shadow: 0 15px 50px #110d08ab, inset 0 0 0 4px #1c1c18, inset 0 0 0 5px #89704c88;
+  padding: 18px 24px;
+  animation: b3-verdict-in .36s ease-out;
 }
-.b3-result-actions { position: sticky; top: 0; bottom: 0; }
+.b3-result-actions { position: sticky; top: 0; bottom: 0; flex-shrink: 0; }
+.b3-result-actions button { padding: 9px 14px; font: bold 16px var(--b3-serif); background: #2b291f; }
+.b3-result-actions button:first-child {
+  color: #311e0e; border-color: #fadb9e; background: linear-gradient(#ffe4aa, #bc8846);
+  box-shadow: inset 0 0 0 2px #6c451a91, 0 3px 14px #0005;
+}
+.b3-result-actions button:hover { filter: brightness(1.16); }
+.b3-verdict { display: flex; align-items: center; gap: 12px; color: #ffdda1; margin-bottom: 9px; }
+.b3-verdict::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #ceaf73, transparent); }
+.b3-verdict strong { font: 900 clamp(24px, 2vw, 36px) var(--kai), serif; letter-spacing: .08em; }
+.b3-verdict small { font: 600 14px var(--b3-serif); }
+.b3-verdict span {
+  background: #90281e; padding: 2px 4px; border: 3px double #ffce90;
+  transform: rotate(-7deg); color: #ffedd0; font: 900 27px/1 var(--kai), serif;
+}
+[data-outcome="wei"] .b3-verdict { color: #f2c3ac; }
+[data-outcome="wei"] .b3-verdict span { background: #47362d; border-color: #d59a75; }
+.b3-advantages [data-pressure] { --pressure: #f8d57d; }
+.b3-advantages [data-pressure][data-advancing="wei"] { --pressure: #ff8962; }
+.b3-advantages [data-pressure] .b3-objective-number { color: var(--pressure); }
+.b3-advantages [data-pressure] .b3-objective-track > i[data-side] {
+  background: var(--pressure);
+  box-shadow: 0 0 10px var(--pressure);
+}
+.b3-advantages [data-pressure="critical"] .b3-objective-number { animation: b3-alarm 1s ease-in-out infinite alternate; }
+.b3-flag-call {
+  pointer-events: none; position: absolute; z-index: 3; left: 50%; bottom: calc(var(--b3-deck-h) + 6vh);
+  transform: translateX(-50%); display: grid; justify-items: center; width: min(475px, 55vw);
+  background: linear-gradient(95deg, transparent 4%, #17291ed9 25%, #18221af5 50%, #17291ed9 75%, transparent 96%);
+  color: #ffe1a1; padding: 8px 0 12px; text-shadow: 0 3px 4px #1c0b07;
+  clip-path: polygon(1% 9%, 76% 0, 98% 8%, 93% 23%, 100% 27%, 94% 43%, 99% 86%, 30% 100%, 3% 93%, 8% 65%, 0 57%, 8% 53%);
+  animation: b3-flag-in 2.35s both;
+}
+.b3-flag-call[data-side="wei"] {
+  background: linear-gradient(95deg, transparent, #571b12ef 36%, #511b14ed 64%, transparent);
+  color: #ffcaab;
+}
+.b3-flag-call small { font: 600 clamp(13px, 1.14vw, 20px) var(--b3-serif); letter-spacing: .16em; }
+.b3-flag-call strong { font: 900 clamp(27px, 3.4vw, 62px)/1.09 var(--kai), serif; letter-spacing: .18em; padding-left: .18em; }
+.b3-is-aiming .b3-flag-call { visibility: hidden; }
+@keyframes b3-alarm { to { text-shadow: 0 0 10px var(--pressure); color: #ffedd6; } }
+@keyframes b3-flag-in {
+  from { transform: translateX(-50%) scale(1.28) rotate(-3deg); opacity: 0; }
+  13%, 76% { transform: translateX(-50%) scale(1); opacity: 1; }
+  to { transform: translate(-50%, -14px); opacity: 0; }
+}
+@keyframes b3-verdict-in { from { opacity: 0; transform: translate(-50%, -46%); } }
+@media (max-width: 700px), (max-height: 580px) {
+  .b3-shell .b3-result { padding: 10px 12px; gap: 8px; }
+  .b3-verdict small { display: none; }
+  .b3-result-actions button { padding: 6px 8px; font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .b3-shell .b3-result, .b3-flag-call, .b3-advantages [data-pressure] .b3-objective-number { animation: none; }
+}
 
 .b3-shell[data-battle-phase="finished"] :is(.b3-reports, .b3-hint) { display: none; }
 .b3-unit .b3-unit-details:has(.camp-virtual) { width: max-content; min-width: 42px; }

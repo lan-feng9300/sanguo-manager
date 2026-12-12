@@ -89,11 +89,11 @@ export function chargeSilver(balance: number, cost: number) {
 }
 
 export function quoteBudget(troops: number, marchGrain: number, silver: number, grain: number,
-  localSupply: number | undefined, exempt: boolean, legacyRule?: PriceRule) {
+  localSupply: number | undefined, exempt: boolean, legacyCost = 0) {
   const rates = DYNASTY_PRICING
   const tax = localSupply ?? 0
   const upkeep = localSupply === undefined ? 0 : Math.max(0, rates.upkeep - tax)
-  const raw = localSupply === undefined ? quoteScenario('expedition', troops, legacyRule)
+  const raw = localSupply === undefined ? legacyCost
     : exempt ? 0 : quotePrice(rates.expedition, troops)
   const aid = Math.min(Math.max(0, tax - rates.upkeep), Math.floor(raw * rates.aidPercent / 100))
   const cost = raw - aid

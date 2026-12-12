@@ -176,7 +176,8 @@ export class Campaign {
   budgetFor(troops: number, targetId: string) {
     const tax = this.dynasty ? this.holdings * cityIncome(this.dynasty.lord) : undefined
     return quoteBudget(troops, this.marchGrain(troops), this.silver, this.grain, tax,
-      targetId === 'xin' || targetId.startsWith('cup-'), EXPEDITION_TARGET_PRICING[targetId])
+      targetId === 'xin' || targetId.startsWith('cup-'),
+      this.dynasty ? 0 : this.quoteExpeditionCost(troops, EXPEDITION_TARGET_PRICING[targetId]))
   }
 
   private marchGrain(troops: number) {
@@ -1124,7 +1125,7 @@ export class Campaign {
   }
 
   musterThreeLane(ids: readonly (string | null)[], origin: City, managed: boolean, turn = this.turn,
-    { deployment }: Pick<Formation, 'deployment'> = this.formation) {
+    { deployment }: Pick<Formation, 'deployment'> = this.formation, targetId?: string) {
     const order = new Map<string, Hero>()
     for (const id of ids) {
       const commander = id && this.campOfficer(id)
@@ -1139,7 +1140,9 @@ export class Campaign {
     // Only unassigned city soldiers may augment a detachment. Other officers keep their men.
     const enrolled = this.roster.reduce((sum, hero) => sum + (hero.captured ? 0 : fieldOfficer(hero)?.troops ?? 0), 0)
     const pool = Math.max(0, origin.soldiers - enrolled)
-    const adjustable = managed && !this.isBesieged(origin)
+    // A siege locks the home defense. A separate attack still needs a low-cost sortie option.
+    const sortie = !!this.dynasty && this.cities.some(c => c.id === targetId && c.owner !== 'shu')
+    const adjustable = managed && (sortie || !this.isBesieged(origin))
     const capacity = adjustable && regular ? Math.min(field, regular + pool) : regular
     const minimum = Math.min(60, regular)
     const requested = adjustable && deployment?.originId === origin.id ? deployment.troops : undefined
@@ -1182,7 +1185,7 @@ export class Campaign {
     const advisor = this.campOfficer(formation.advisor ?? 'liang')
     if (!advisor || advisor.army?.role !== 'strategist' || !fitForCamp(advisor, this.turn)) return
     const managed = formation.rules === 'manager'
-    const { officers, stamina, committed, supply: march } = this.musterThreeLane(ids, origin, managed, this.turn, cup ? {} : formation)
+    const { officers, stamina, committed, supply: march } = this.musterThreeLane(ids, origin, managed, this.turn, cup ? {} : formation, target.id)
     if (officers.length !== ids.length || this.grain < march || officers.some(({ maxTroops }) => maxTroops < 1)) return
     const budget = this.budgetFor(committed, target.id)
     const { cost: silverCost, affordable: canPaySilver, grain: supply } = budget

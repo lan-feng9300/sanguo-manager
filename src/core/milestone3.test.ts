@@ -52,7 +52,7 @@ describe('训练营跨旬回写', () => {
     expect(game.recoverOfficer(zhang)).toBe(true)
     expect(game.recoverOfficer(zhang)).toBeUndefined()
     const course = game.trainingOutlook(dao, 'protection')
-    expect(course).toMatchObject({ gain: 6.8, limit: 92, dueTurn: 4, cost: 110 })
+    expect(course).toMatchObject({ gain: 6.8, limit: 95, dueTurn: 4, cost: 110 })
     expect(game.trainBattle(chen, 'protection')).toBe(true)
     expect(game.trainBattle('guan-yu', 'siege')).toBeUndefined()
     expect(game.silver).toBe(1800 - RECOVERY_COST - course.cost)
@@ -112,8 +112,9 @@ describe('训练营跨旬回写', () => {
     const dao = game.campOfficer(chen)!
     const elite = game.roster.filter((officer) => officer.fieldGrowth && stars(officer.cap) === 7)
     const highCounts = elite.map((officer) => ABILITIES.filter((key) => game.combatPotential(officer)[key] >= 95).length)
-    expect(Math.min(...highCounts)).toBeGreaterThanOrEqual(3)
-    expect(highCounts).toContain(4)
+    expect(Math.max(...highCounts)).toBe(2)
+    expect(highCounts).toContain(1)
+    expect(highCounts).toContain(0)
     expect(game.trainingOutlook(game.campOfficer('dian-wei')!, 'protection').gain).toBeLessThan(
       game.trainingOutlook({ ...game.campOfficer('dian-wei')!, age: 19 }, 'protection').gain)
     const finish = (ability: 'protection' | 'composure') => {
@@ -123,7 +124,7 @@ describe('训练营跨旬回写', () => {
     }
     finish('protection')
     finish('protection')
-    expect(game.combatAbilities(dao).protection).toBe(92)
+    expect(game.combatAbilities(dao).protection).toBe(95)
     expect(game.trainBattle(chen, 'protection')).toBeUndefined()
     expect(stars(dao.rating)).toBe(4)
     finish('composure')
@@ -184,8 +185,8 @@ describe('荆襄短届演武赛程', () => {
     game.advanceTurn()
     const rosterPlans: { starters: string[]; lanes: Lane[] }[] = [
       { starters: stock, lanes: ['top', 'top', 'mid', 'bot', 'bot'] },
-      { starters: stock, lanes: ['top', 'top', 'mid', 'mid', 'bot'] },
-      { starters: [zhang, 'wei-yan', chen, 'dian-wei', 'zhao-yun'], lanes: ['top', 'top', 'bot', 'mid', 'mid'] },
+      { starters: stock, lanes: ['bot', 'bot', 'top', 'mid', 'mid'] },
+      { starters: [zhang, 'wei-yan', chen, 'ma-chao', 'zhao-yun'], lanes: ['top', 'top', 'bot', 'mid', 'mid'] },
     ]
     for (const [index, { starters, lanes }] of rosterPlans.entries()) {
       expect(game.nextTournamentRound?.turn).toBe(2 + index * 2)
@@ -219,10 +220,12 @@ describe('荆襄短届演武赛程', () => {
     const current = game.turn
     game.advanceTurn()
     expect(fitForCamp(game.campOfficer('guan-yu')!, game.turn)).toBe(true)
-    expect(game.campOfficer('guan-yu')?.army).toMatchObject({ troops: 150 })
+    // 两名被俘将领同旬归队，按兵额分配 150 名补员。
+    expect(game.campOfficer('guan-yu')?.army).toMatchObject({ troops: 74 })
+    expect(game.campOfficer('dian-wei')?.army).toMatchObject({ troops: 76 })
     expect(home.soldiers).toBe(cityTroops)
     expect(enrolled()).toBe(cityTroops)
-    const recorded = game.troopMovements.filter(({ to, turn }) => to === '关羽' && turn > current)
+    const recorded = game.troopMovements.filter(({ to, turn }) => ['关羽', '典韦'].includes(to) && turn > current)
     expect(recorded.reduce((sum, { troops }) => sum + troops, 0)).toBe(150)
     expect(recorded.every(({ from }) => from.endsWith('所部'))).toBe(true)
   })

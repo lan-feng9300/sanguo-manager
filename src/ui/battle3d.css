@@ -1137,3 +1137,49 @@ main.b3-shell {
   border: 1px solid #a1865a; background: #282118f2; color: #ffe1a0; font: 12px/1.3 var(--b3-serif);
 }
 .b3-reserve-estimate small { flex-basis: 100%; text-align: center; color: #e4cba4; }
+.b3-score:has(.b3-overview-objective) { width: min(52vw, 780px); }
+.b3-overview.b3-overview-objective { width: 96%; }
+.b3-overview-objective .b3-advantages > div {
+  grid-template-columns: auto auto 1fr; grid-template-rows: auto 4px auto;
+  gap: 3px 7px; padding-inline: 5px; font-variant-numeric: tabular-nums;
+}
+.b3-overview-objective .b3-advantages > div + div { border-left: 1px solid #a1865a7d; padding-left: 14px; }
+.b3-overview-objective .b3-advantages :is(small,span) { font-size: clamp(11px, .94vw, 14px); }
+.b3-overview-objective [data-lane-edge] { justify-self: end; }
+.b3-overview-objective .b3-objective-track { grid-column: 1/-1; width: 100%; }
+.b3-objective-number { font-weight: bold !important; }
+.b3-shell:has(.b3-reserve-estimate) .b3-reports { max-width: 23vw; }
+.b3-reserve-estimate { width: 100%; gap: 4px; background: #211e17fa; }
+.b3-reserve-estimate button {
+  flex: 1; display: grid; grid-template-columns: auto auto; gap: 2px 4px; padding: 4px;
+  color: #e9d6b1; background: #393327; border: 1px solid #756043; pointer-events: auto;
+  font: 13px/1.3 var(--b3-serif); white-space: nowrap;
+}
+.b3-reserve-estimate button[aria-pressed=true], .b3-reserve-estimate button:hover { background:#254a3f; border-color:#b0e5c1; }
+.b3-reserve-estimate b { color: #b9eac9; }
+.b3-reserve-estimate button span { color:#ffc598; }
+.b3-reserve-estimate button small { grid-column: 1/-1; font-size: 12px; }
+.b3-transfer { align-items: center; padding-bottom: 4px; white-space: nowrap; font-size: 12px; }
+.b3-transfer button { padding: 3px; }
+.b3-rear .b3-transfer {
+  position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);
+  width: max-content; gap: 12px; padding: 6px 14px; font-size: 14px; background: #211e17f7; border: 1px solid #90704e;
+}
+.b3-rear .b3-transfer button { padding: 5px 12px; }
+.b3-shell .b3-result {
+  top: calc((100vh - var(--b3-deck-h) + 124px) / 2); transform: translate(-50%, -50%);
+  width: min(770px, 94vw); max-height: calc(100vh - var(--b3-deck-h) - 136px);
+  overflow: auto; background: #191b16fa; z-index: 6;
+}
+.b3-result-actions { position: sticky; top: 0; bottom: 0; }
+
+.b3-shell[data-battle-phase="finished"] :is(.b3-reports, .b3-hint) { display: none; }
+.b3-unit .b3-unit-details:has(.camp-virtual) { width: max-content; min-width: 42px; }
+.b3-unit-details .camp-virtual, .b3-reserve-text .camp-virtual {
+  display: inline-grid;
+  justify-items: center;
+  gap: 1px;
+}
+.b3-unit-details .camp-virtual > span { font-size: 9px; }
+.b3-reserve-text .camp-virtual > span { font-size: 10px; }
+.b3-card-art .b3-art-crest { padding-bottom: 45%; }

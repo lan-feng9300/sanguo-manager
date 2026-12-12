@@ -423,15 +423,21 @@ main.camp-shell {
 .expedition-roster-pages button { padding: 3px 8px; border: 1px solid #675234; color: #d1af76; background: #241d15; }
 .expedition-roster-pages button:disabled { opacity: .45; }
 .expedition-roster ul { display: flex; flex-wrap: wrap; margin: 0; padding: 5px 12px; list-style: none; }
-.expedition-roster li { display: grid; gap: 2px; padding: 6px 11px; }
+.expedition-roster li button { display: grid; gap: 2px; padding: 6px 11px; text-align: left; }
+.expedition-roster li button:hover { background: #493621; color: #ffe0a4; }
 .expedition-roster li small { margin-inline-start: 7px; color: #d1af76; font-variant-numeric: tabular-nums; }
 .expedition-roster li span { font-size: 12px; color: #beac88; }
 .expedition-roster li:not([data-injured="0"]) span, .expedition-roster li[data-captured="true"] span { color: #e19a77; }
 .fm-honors { border: 1px solid #8f7854; background: #211d16; box-shadow: 0 18px 46px #0005; }
-.fm-honors-header { display: flex; justify-content: space-between; gap: 10px; padding: 9px 16px; color: #efce97; background: #31281a; }
-.fm-mvp { display: flex; align-items: center; gap: 10px; }
-.fm-mvp .camp-face { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #b59869; }
-.fm-mvp small { margin-left: 8px; color: #cdb48c; }
+.fm-honors-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px clamp(12px, 2vw, 32px);
+  padding: 12px 16px; color: #efce97; background: linear-gradient(100deg, #352a1c, #292319);
+}
+.fm-mvp { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.fm-mvp .camp-face { width: 40px; height: 40px; border-radius: 50%; border: 1px solid #b59869; }
+.fm-mvp small { display: block; color: #cdb48c; }
+.fm-survivors { text-align: center; color: #cdb48c; border-left: 1px solid #756041; padding-left: clamp(12px, 2vw, 32px); }
+.fm-survivors strong { display: block; color: #ffe0a9; font: 700 19px/1.2 Georgia, serif; }
 .fm-mvp em { color: #ffe4a3; font-style: normal; font-weight: 700; }
 .fm-honors table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .fm-honors th, .fm-honors td { padding: 6px clamp(7px, 2vw, 18px); text-align: left; border-top: 1px solid #55432d; }
@@ -585,6 +591,9 @@ main.camp-shell {
 @media (max-width: 600px) { .camp-layout-chooser { justify-content: space-between; } .camp-layout-chooser label { position: relative; } }
 
 .battle-training { max-width: 990px; }
+.battle-training .heading { flex-wrap: wrap; gap: 10px; }
+.training-actions { display: flex; gap: 8px; }
+.battle-training > .training-returns { margin: 0 0 12px; }
 .training-grid { display: grid; grid-template-columns: minmax(185px, .36fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .training-roster ul, .training-assignments ul { list-style: none; margin: 0; padding: 0; }
 .training-roster li + li { border-top: 1px solid #51432e; }
@@ -597,6 +606,26 @@ main.camp-shell {
 .field-training-form p { margin: 0; }
 .training-forecast { border-left: 2px solid #ba8c49; padding-left: 10px; }
 .training-forecast small { display: block; margin-top: 3px; }
+.training-gains, .training-returns {
+  display: flex; gap: 4px 15px; align-items: baseline; color: #e7d6ba;
+  font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.training-gains { flex-wrap: wrap; }
+.training-gains > span { white-space: nowrap; }
+.training-gains b { color: #fff0c9; }
+.training-gains em { margin-left: 5px; font-style: normal; font-weight: 700; color: #badd9a; }
+.training-forecast .training-gains { margin-top: 8px; }
+.training-forecast .training-gains strong, .training-returns > strong { color: #f3ca7f; }
+.training-returns {
+  padding: 6px 14px; margin: 0 12px; border-inline: 1px solid #775832;
+  background: linear-gradient(90deg, #40301f99, #201b1599); align-items: center;
+}
+.training-returns > strong { font: 700 17px var(--kai); white-space: nowrap; }
+.training-returns > div { display: grid; gap: 3px; }
+@media (max-width: 1100px) {
+  .heading:has(.training-returns) { flex-wrap: wrap; }
+  .training-returns { order: 1; width: 100%; margin: 10px 0 0; flex-wrap: wrap; }
+}
 .training-conflict { color: #ffc278; font-weight: 650; }
 .training-assignments { border-top: 1px solid #796343; padding-top: 9px; }
 .training-assignments li { margin-top: 4px; color: #e2c9a0; }
@@ -611,3 +640,64 @@ main.camp-shell {
   .training-grid, .short-cup ol { grid-template-columns: 1fr; }
   .training-roster ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.camp-layout-chooser .camp-order-trigger { position: absolute; left: 3px; z-index: 3; font-size: 13px; }
+.camp-order-trigger, .camp-order-book :is(button, select) {
+  padding: 3px 9px; border: 1px solid #a48254; background: #392d1e; color: #f0daaa; cursor: pointer;
+}
+.camp-order-book {
+  margin: auto; width: min(500px, 96vw); padding: 20px 24px; color: #ebd0a4; background: linear-gradient(140deg,#392e20,#1e1d19);
+  border: 3px double #ba9862; box-shadow: 0 20px 80px #000a; font: 14px/1.6 var(--camp-serif);
+}
+.camp-order-book::backdrop { background: #120e0ac2; }
+.camp-order-book h2 { margin: 0; }
+.camp-order-book p { font-size: 13px; color: #cbb997; margin: 10px 0; }
+.camp-order-book > div, .camp-order-book footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 13px 0; border-top: 1px solid #746048; }
+.camp-order-book footer { padding-bottom: 0; }
+.camp-order-book footer button:first-child { margin-right: auto; }
+.camp-order-book footer button:last-child { background: #785731; color: #fff1c3; }
+.camp-order-book :is(button, select):hover, .camp-order-trigger:hover { border-color: #f8cf88; }
+.honor-score { font-variant-numeric: tabular-nums; }
+.honor-score summary { cursor: pointer; white-space: nowrap; }
+.honor-score summary span { color: #e5d4b5; font-size: 13px; font-weight: normal; }
+.honor-score div { display: flex; gap: 3px 10px; flex-wrap: wrap; max-width: 245px; margin-top: 4px; color: #c4cdb1; font-size: 12px; }
+main.spoils.honors { padding-top: 16px; }
+.honors .spoils-heading { margin-bottom: 10px; }
+.honors .spoils-heading h1 { font-size: 34px; }
+
+@media (min-width: 861px) and (min-height: 681px) {
+  .camp-body:has(.camp-board-managed) { grid-template-rows: minmax(0, 1fr) clamp(230px, 30vh, 380px); }
+  .camp-body:has(.camp-board-managed) .opponent-intel { min-height: 0; overflow-y: auto; }
+  .camp-board-managed .camp-totals { min-height: 25px; align-self: end; }
+}
+main.spoils.honors { height: 100dvh; justify-content: flex-start; padding-bottom: 68px; }
+.honors .fm-honors { min-height: 0; overflow: auto; }
+
+.camp-face:has(.camp-monogram) { container-type: inline-size; }
+.camp-face .camp-monogram {
+  display:grid; position:absolute; inset:0; place-items:center; color:#ffda90;
+  font: 700 52cqw/1 var(--kai); background:radial-gradient(ellipse at 36% 24%, #665538, #342b1f 64%, #14120f);
+  text-shadow:1px 2px 2px #120c07;
+}
+.camp-face .camp-monogram[data-role="strategist"] { background:radial-gradient(ellipse at 36% 24%,#456355,#17332d 70%); }
+.camp-face .camp-monogram::before { content:''; position:absolute; inset:12%; border:1px solid #b6925a; transform:rotate(-5deg); border-radius:8%; }
+.camp-virtual { display:inline-flex; flex-wrap:wrap; align-items:baseline; font-size:min(1em,16px); line-height:1.1; }
+.camp-virtual > span { font:500 11px/1.1 sans-serif; color:#ffe2ab; white-space:nowrap; }
+.camp-member-name > strong:has(.camp-ability) { display:flex; align-items:center; justify-content:space-between; gap:3px; font-size:16px; }
+.camp-ability { font:12px/1.15 sans-serif; color:#e0c392; white-space:normal; }
+.camp-starter-info:has(.camp-virtual) { padding-inline:5px 4px; background:#342617dc; }
+.camp-starter-info:has(.camp-virtual) strong { display:flex; flex-wrap:wrap; align-items:center; }
+.camp-starter-info .camp-virtual { font-size:14px }
+.camp-card-caption:has(.camp-virtual) { background:#171710bf; padding:2px 0; }
+.camp-card-caption .camp-virtual { display:flex; flex-direction:column; align-items:center; font-size:14px; }
+.camp-starter[data-crowded] .camp-virtual { font-size:12px; }
+.camp-starter[data-crowded] .camp-virtual > span { font-size:10px; }
+.camp-portrait-card:has(.camp-monogram) { display:grid; grid-template-rows:minmax(0,1fr) auto; }
+.camp-portrait-card .camp-face:has(.camp-monogram) { position:relative; inset:auto; container-type:size; }
+.camp-portrait-card:has(.camp-monogram) .camp-card-caption {
+  position:static;
+  background:linear-gradient(#251a13,#171710);
+  padding:3px 4px;
+}
+.camp-portrait-card:has(.camp-monogram) .camp-monogram { font-size:min(29cqw,80cqh,24px); }
+.camp-portrait-card .camp-monogram::before { display:none }
+.camp-portrait-card:has(.camp-monogram) .camp-virtual { flex-direction:row; justify-content:center; align-items:baseline; }

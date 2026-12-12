@@ -7,22 +7,23 @@ import type { RehearsalOpponentId } from '../core/rehearsalOpponents'
 import { adjacentLanes, canRaid, INTENT_LABELS, LANES, LANE_INFO, parseTacticalIntent, type Lane, type TacticalIntent } from '../core/threeLaneBattle'
 import { ABILITIES, ABILITY_DETAILS, ABILITY_LABELS, BEHAVIOR_LABELS } from '../core/officerAbilities'
 import { friendlyDossierOfficer, OfficerDossier } from './OfficerDossier'
-import { OpponentIntel } from './OpponentIntel'
-import { stars, type City, type Hero } from '../core/model'
+import { OpponentIntel, type Scouting } from './OpponentIntel'
+import { heroStars, stars, type City, type Hero } from '../core/model'
 import { Icon } from './Art'
-import { Portrait } from './Portrait'
-import { officerPortrait } from '../render3d/officerPortraits'
+import { CampFace, CampName } from './CampFace'
+import { OrderBook } from './ConditionalOrders'
 import './expedition.css'
+import { TroopDispatch } from './TroopDispatch'
 
 const filterNames = ['全部', '猛将', '军师', '休整'] as const
-const atlasPortraits = new Set(['wei-yan', 'dian-wei', 'jiang-wei', 'chen-dao'])
 const base = { kind: 'push' } as const
 const centerY = (lane: Lane) => (LANES.indexOf(lane) + 0.5) * 130
 const format = (value: number) => value.toLocaleString('zh-CN')
 const starterPositions = [[], [446], [308, 607], [294, 512, 730], [266, 426, 586, 746], [266, 386, 506, 626, 746]]
 
-export function conditionText(officer: Pick<Hero, 'stamina' | 'injured' | 'captured'>) {
-  return officer.captured ? '被俘' : officer.injured ? '重伤缺阵 ' + officer.injured + ' 旬' : '体能 ' + officer.stamina + '%'
+export function conditionText(officer: Pick<Hero, 'stamina' | 'injured' | 'captured' | 'captiveUntil'>) {
+  if (officer.captured) return officer.captiveUntil ? '被俘 · 第 ' + officer.captiveUntil + ' 旬归队' : '被俘'
+  return officer.injured ? '重伤缺阵 ' + officer.injured + ' 旬' : '体能 ' + officer.stamina + '%'
 }
 
 export function campDutyText(officer: Hero, turn: number) {
@@ -38,14 +39,6 @@ function specialty(h: Hero) {
 
 function raidOfficer(h?: Hero) {
   return !!h?.army && h.army.role !== 'strategist' && canRaid(h.army)
-}
-
-export function CampFace({ officer }: { officer: Hero }) {
-  const id = battleOfficerId(officer.id)
-  const identity = officer.army?.role !== 'strategist' && officer.army?.identity || id
-  return <span className="camp-face" data-camp-avatar={atlasPortraits.has(identity) ? identity : undefined}>
-    {!atlasPortraits.has(identity) && <Portrait name={officer.name} url={officer.portraitUrl ?? officerPortrait(identity)} />}
-  </span>
 }
 
 function Stamina({ value }: { value: number }) {
@@ -98,7 +91,9 @@ function readDrag(event: DragEvent) {
   try { return JSON.parse(event.dataTransfer.getData(dragMime)) as DragSource } catch { return undefined }
 }
 
-export function Expedition({ campaign, city, rehearsal = false, managed = true, chooseOpponent, back, ready, changed, train }: {
+export function Expedition({ campaign, city, scouting, rehearsal = false, managed = true, chooseOpponent, back, ready, changed, train, initialOfficerId }: {
+  initialOfficerId?: string
+  scouting: Scouting
   campaign: Campaign
   city: City
   rehearsal?: boolean
@@ -112,11 +107,11 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
   const draft = campaign.formation
   const defending = campaign.isBesieged(city)
   const cup = campaign.nextTournamentRound?.city.id === city.id ? campaign.nextTournamentRound : undefined
-  const [selected, setSelected] = useState<string | null>(draft.starters[0])
-  const [placing, setPlacing] = useState(false)
+  const [selected, setSelected] = useState<string | null>(initialOfficerId ? battleOfficerId(initialOfficerId) : draft.starters[0])
+  const [placing, setPlacing] = useState(() => !!initialOfficerId && campaign.roster.some(h => h.id === initialOfficerId && fitForCamp(h, campaign.turn)))
   const [dossierId, setDossierId] = useState<string | null>(null)
   const [filter, setFilter] = useState<(typeof filterNames)[number]>('全部')
-  const [rosterPage, setRosterPage] = useState(0)
+  const [rosterPage, setRosterPage] = useState<number>()
   const [pageSize, setPageSize] = useState(() => window.innerHeight < 690 ? 5 : 7)
   const [notice, setNotice] = useState('')
   const [priorDraft, setPriorDraft] = useState<typeof draft>()
@@ -148,6 +143,10 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
   const lineNeighbors = selectedStarter ? lineup.filter((entry) => entry.id && entry.lane === selectedStarter.lane) : []
   const lineRank = lineNeighbors.findIndex((entry) => entry.id === selectedStarter?.id)
   const advisor = draft.advisor ? campaign.campOfficer(draft.advisor) : undefined
+  const origin = scouting.origin
+  const muster = origin && campaign.musterThreeLane([...draft.starters, ...draft.reserves], origin, managed, campaign.turn, cup ? {} : draft)
+  const canAdjust = !cup && muster?.adjustable
+  const dispatchCounts = new Map(muster?.custom ? muster.officers.map(s => [s.id, format(s.maxTroops)]) : [])
   const formation = completeCamp(draft, !managed && !Object.keys(draft.tacticalIntents).length)
   const battleFormation = formation && (managed ? { ...formation, rules: 'manager' as const } : formation)
   const battlePlan = battleFormation && campaign.planThreeLane(battleFormation, city.id)
@@ -155,6 +154,7 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
   const priorPlan = priorFormation ? campaign.planThreeLane({ ...priorFormation, rules: 'manager' }, city.id) : undefined
   const abilities = officer?.army && officer.army.role !== 'strategist' ? campaign.combatAbilities(officer) : undefined
   const behavior = officer && campaign.fieldBehavior(officer)
+  const limits = abilities && officer && campaign.combatPotential(officer)
   const dossierHero = dossierId ? campaign.campOfficer(dossierId) : undefined
   const dossier = dossierHero && friendlyDossierOfficer(campaign, dossierHero)
   const readyCount = (ids: (string | null)[]) => ids.filter((id) => {
@@ -169,6 +169,7 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
     : !advisorCount ? '需要一名可出战的军师。'
     : reserveCount < draft.reserves.filter(Boolean).length ? '请移出休训、伤重、被俘或无兵的后营将领。'
     : battlePlan && !battlePlan.canPaySilver ? '库银不足，需 ' + format(battlePlan.silverCost) + ' 银。'
+    : canAdjust && muster.supply > campaign.grain ? '军粮不足，需 ' + format(muster.supply) + ' 石，可调低出征人数。'
     : !canLaunch ? '当前兵力或军粮不足，或本城暂不可出征。' : undefined
   const rosterOrder = new Map([...draft.starters, ...draft.reserves, draft.advisor].map((id, index) => [id, index]))
   const rosterRank = (h: Hero) => h.id.startsWith('capt-') ? -1 : rosterOrder.get(battleOfficerId(h.id)) ?? 99
@@ -180,7 +181,8 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
     return true
   }).sort((a, b) => rosterRank(a) - rosterRank(b))
   const lastPage = Math.max(0, Math.ceil(roster.length / pageSize) - 1)
-  const currentPage = Math.min(rosterPage, lastPage)
+  const initialPage = Math.max(0, Math.floor(roster.findIndex(h => h.id === initialOfficerId) / pageSize))
+  const currentPage = Math.min(rosterPage ?? initialPage, lastPage)
 
   function assign(id: string, slot?: CampSlot) {
     const hero = campaign.campOfficer(id)
@@ -282,9 +284,9 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
     : '选中首发将领布置开局战术'
 
   return <main className="camp-shell" onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
-    <header className="camp-header">
+    <header className={'camp-header' + (canAdjust ? ' camp-dispatch-enabled' : '')}>
       <div className="camp-title"><h1>中军大帐 <span>·</span> 阵型编排</h1>
-        <p>第 {String(campaign.turn).padStart(2, '0')} 旬 <span>│</span> {cup ? `${cup.name} · 对阵${city.commander} · 第 ${cup.turn} 旬开赛` : `${city.name}${city.owner === 'shu' ? '守备' : '之战'} · 阵前筹备`}</p>
+        <p>第 {String(campaign.turn).padStart(2, '0')} 旬 <span>│</span> {cup ? `${cup.name} · 对阵${city.commander} · 第 ${cup.turn} 旬开赛` : `${city.name}${city.owner === 'shu' ? '守备' : '之战'} · ${rehearsal && managed ? '自由演武' : '阵前筹备'}`}</p>
       </div>
       <div className="camp-accounts" aria-label="军中资源">
         <span><Icon name="coin" />库银 <b>{format(campaign.silver)}</b><small>两</small></span>
@@ -292,20 +294,28 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
         <span><Icon name="flag" />全军士气 <b>{campaign.morale}</b></span>
       </div>
       <div className="camp-actions">
+        {canAdjust && origin && <TroopDispatch campaign={campaign} origin={origin} target={scouting.target ?? city}
+          muster={muster} apply={deployment => {
+            setPriorDraft(draft)
+            campaign.formation = { ...draft, deployment }
+            setNotice('')
+            changed()
+          }} />}
         <button type="button" className="camp-march" disabled={!canLaunch}
           onClick={() => {
             if (battleFormation && campaign.startThreeLane(battleFormation, city.id)) ready()
             else setNotice('请核对兵力、军粮和库银')
           }}><Icon name="sword" size={20} />{cup ? `出战${cup.name}` : (defending ? '出营守' : '出征') + city.name}</button>
-        {!rehearsal && <button type="button" className="camp-training" onClick={train}><Icon name="book" />武将特训</button>}
+        {managed && <button type="button" className="camp-training" onClick={train}><Icon name="book" />武将特训</button>}
         <button type="button" onClick={back}>返回天下</button>
       </div>
     </header>
     <div className="camp-body">
-      <OpponentIntel key={city.owner === 'shu' ? city.id : 'enemy'} campaign={campaign} city={city} managed={managed} battlePlan={battlePlan} priorPlan={priorPlan} chooseOpponent={chooseOpponent} />
+      <OpponentIntel key={city.owner === 'shu' ? city.id : 'enemy'} campaign={campaign} city={city} scouting={scouting} managed={managed} muster={muster} battlePlan={battlePlan} priorPlan={priorPlan} chooseOpponent={chooseOpponent} />
       <div className={'camp-board' + (managed ? ' camp-board-managed' : '')}>
         <section className="camp-deployment" aria-label="三路部署与开局箭线">
           <div className="camp-layout-chooser"><h2 className="camp-plaque"><span>阵线部署 · 三路沙盘</span></h2>
+            {managed && <OrderBook campaign={campaign} changed={changed} />}
             {managed && <label>阵型 <select aria-label="首发阵型" value={threeTwo ? 'three-two' : 'free'}
               onChange={event => {
                 setPriorDraft(draft)
@@ -340,8 +350,9 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
               onDrop={(event) => dropAtSlot(event, { kind: 'starters', index })}
               onClick={() => chooseSlot({ kind: 'starters', index }, id)}>
               {member ? <><CampFace officer={member} /><span className="camp-starter-info">
-                <strong>{member.name}{rear && <small>后援</small>}</strong>
-                <span className="camp-stars" aria-label={stars(member.rating) + ' 星'}>{'★'.repeat(stars(member.rating))}</span>
+                {id && dispatchCounts.has(id) && <span className="camp-dispatched">{dispatchCounts.get(id)} 人</span>}
+                <strong><CampName officer={member} />{rear && <small>后援</small>}</strong>
+                <span className="camp-stars" aria-label={heroStars(member) + ' 星'}>{'★'.repeat(heroStars(member))}</span>
                 <Stamina value={member.stamina} /><small>{specialty(member)} <span>{member.stamina}%</span></small>
               </span></> : <><Icon name="plus" /><span>首发空席</span></>}
             </button>)}
@@ -372,12 +383,12 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
               </select>}
             </div>
             <div className="camp-brief" role="status" data-tactical-summary>
-              <Icon name="flag" size={12} />{selectedStarter?.rear ? '后援随指定前将行动，开战后可点将改派' : summary}
+              <Icon name="flag" size={12} />{selectedStarter?.rear ? '前将离阵后自动转援，可点将改派' : summary}
             </div>
-            {managed && officer && abilities && behavior && <div className="camp-officer-detail" aria-label="选中将领能力">
+            {managed && officer && abilities && limits && behavior && <div className="camp-officer-detail" aria-label="选中将领能力">
               <button type="button" className="camp-officer-dossier" aria-haspopup="dialog" title="查看五维雷达"
-                aria-label={'查看' + officer.name + '的五维雷达'} onClick={() => setDossierId(selected)}>{officer.name} · {specialty(officer)}</button>
-              {ABILITIES.map((key) => <span key={key} title={ABILITY_DETAILS[key]}>{ABILITY_LABELS[key]} <b data-ability={key}>{abilities[key]}</b></span>)}
+                aria-label={'查看' + officer.name + '的五维雷达'} onClick={() => setDossierId(selected)}>{officer.name} · {campaign.fieldSpecialty(officer)}</button>
+              {ABILITIES.map((key) => <span key={key} title={ABILITY_DETAILS[key]}>{ABILITY_LABELS[key]} <b data-ability={key}>{abilities[key]}</b>/{limits[key]}</span>)}
               <span className="camp-disposition" data-officer-behavior={behavior} title="明确军令优先，其次开局战术。路已打通且没有额外指令时，持阵优先照应仍能交战的弓手，进取先寻侧击。">将风 <b>{BEHAVIOR_LABELS[behavior]}</b></span>
               {!threeTwo && selectedStarter && <label>调路 <select aria-label="首发战线" value={selectedStarter.lane} onChange={(event) => {
                 const lanes = [...draft.lanes]
@@ -408,9 +419,9 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
                   onDragStart={(event) => id && startDrag(event, id)}
                   onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropAtSlot(event, { kind: 'reserves', index })}
                   onClick={() => chooseSlot({ kind: 'reserves', index }, id)}>
-                  {h ? <><CampFace officer={h} /><span className="camp-card-star">★{stars(h.rating)}</span>
+                  {h ? <><CampFace officer={h} /><span className="camp-card-star">★{heroStars(h)}</span>
                     {(raidOfficer(h) || h.army?.role === 'assassin') && <span className="camp-card-trait">奇兵</span>}
-                    <span className="camp-card-caption"><strong>{h.name}</strong><span>{h.stamina}%</span><Stamina value={h.stamina} /></span>
+                    <span className="camp-card-caption"><strong><CampName officer={h} /></strong><span>{dispatchCounts.has(id) && dispatchCounts.get(id) + ' 人 · '}{h.stamina}%</span><Stamina value={h.stamina} /></span>
                   </> : <span className="camp-portrait-vacancy"><Icon name="plus" />预备空席</span>}
                 </button>
               })}
@@ -424,7 +435,7 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
               onDragStart={(event) => draft.advisor && startDrag(event, draft.advisor)}
               onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropAtSlot(event, { kind: 'advisor' })}
               onClick={() => chooseSlot({ kind: 'advisor' }, draft.advisor)}>
-              {advisor ? <><CampFace officer={advisor} /><span className="camp-card-caption"><strong>{advisor.name}</strong>
+              {advisor ? <><CampFace officer={advisor} />{advisor.quality != null && <span className="camp-card-star">★{heroStars(advisor)}</span>}<span className="camp-card-caption"><strong><CampName officer={advisor} /></strong>
                 <span>计谋 {Math.round(advisor.attrs.谋略)}</span></span></> : <span className="camp-portrait-vacancy"><Icon name="plus" />军师空席</span>}
             </button>
           </section>
@@ -471,6 +482,7 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
             const id = battleOfficerId(h.id), slot = assignments.get(id)
             const fit = fitForCamp(h, campaign.turn)
             const profile = h.army && h.army.role !== 'strategist' ? h.army : undefined
+            const sent = muster?.officers.find(s => s.id === id)?.maxTroops
             const disposition = campaign.fieldBehavior(h)
             const status = campDutyText(h, campaign.turn) ?? (h.captured || h.injured ? conditionText(h)
               : profile?.troops === 0 ? h.pendingTournamentReplacements ? '待休整重编' : '兵力告罄'
@@ -489,14 +501,16 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
               }}>
               <CampFace officer={h} />
               <span className="camp-member-name">
-                <strong>{h.name}</strong>
-                <small><b>★{stars(h.rating)}{stars(h.cap) > stars(h.rating) && '→' + stars(h.cap)}</b><span>{h.age}岁</span>
+                <strong><CampName officer={h} />{h.quality != null && <span className="camp-ability">能力 {h.rating.toFixed(1)} / 潜力 {h.cap}</span>}</strong>
+                <small><b>★{heroStars(h)}{h.quality == null && stars(h.cap) > heroStars(h) && '→' + stars(h.cap)}</b><span>{h.age}岁</span>
                   <span className="camp-role"><Icon name={profile?.role === 'tank' ? 'army' : profile ? 'sword' : 'scroll'} size={12} />{specialty(h)}{disposition && managed && ' · ' + BEHAVIOR_LABELS[disposition]}</span>
                 </small>
               </span>
               <span className="camp-member-state">
                 <b className={h.stamina < 30 || !fit ? 'camp-warn' : slot?.kind === 'starters' ? 'camp-good' : undefined}>{status}</b>
-                <small>体能 {h.stamina}%{profile && <span title="可出阵兵力"> · 兵 {format(profile.troops)}</span>}</small>
+                <small>体能 {h.stamina}%{profile && (sent !== undefined && sent !== profile.troops
+                  ? <span title={'原有所部 ' + format(profile.troops) + ' 人'}> · 派 {format(sent)}</span>
+                  : <span title="可出阵兵力"> · 兵 {format(profile.troops)}</span>)}</small>
                 <Stamina value={h.stamina} />
               </span>
             </button>
@@ -515,7 +529,7 @@ export function Expedition({ campaign, city, rehearsal = false, managed = true, 
   </main>
 }
 
-export function ExpeditionRoster({ honors, roster }: { honors: BattleHonor[]; roster: Hero[] }) {
+export function ExpeditionRoster({ honors, roster, inspect }: { honors: BattleHonor[]; roster: Hero[]; inspect: (id: string) => void }) {
   const [page, setPage] = useState(0)
   const mustered = new Set(honors.map(({ officer }) => officer.id))
   const officers = [...honors, ...roster.filter((officer) => !mustered.has(officer.id)).map((officer) => ({ officer, score: null }))]
@@ -529,8 +543,10 @@ export function ExpeditionRoster({ honors, roster }: { honors: BattleHonor[]; ro
     </div>}</div>
     <ul>{officers.slice(current * pageSize, (current + 1) * pageSize).map(({ officer, score }) => <li key={officer.id} data-campaign-officer={officer.id} data-rating={score ?? 'bench'}
       data-stamina={officer.stamina} data-injured={officer.injured} data-captured={!!officer.captured}>
-      <strong>{officer.name}<small>{score === null ? '未出战' : score.toFixed(1) + ' 分'}</small></strong>
-      <span>{conditionText(officer)}{(officer.captured || officer.injured > 0) && ' · 体能 ' + officer.stamina + '%'}</span>
+      <button type="button" onClick={() => inspect(officer.id)} title={'查看' + officer.name + '的武将档案'}>
+        <strong>{officer.name}<small>{score === null ? '未出战' : score.toFixed(1) + ' 分'}</small></strong>
+        <span>{conditionText(officer)}{(officer.captured || officer.injured > 0) && ' · 体能 ' + officer.stamina + '%'}</span>
+      </button>
     </li>)}</ul>
   </section>
 }

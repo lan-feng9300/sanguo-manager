@@ -64,7 +64,7 @@ describe('经理人三路比赛', () => {
       event.kind === 'flank' && event.targetId === 'dian-wei')
     expect(hits.map(({ unitId, from, to, moraleBefore, moraleAfter }) =>
       [unitId, from, to, moraleBefore, Math.round(moraleAfter)])).toEqual([
-      ['yu-jin', 'bot', 'mid', 79, 35], ['zhang-liao', 'bot', 'mid', 35, 0],
+      ['yu-jin', 'bot', 'mid', 82, 42], ['zhang-liao', 'bot', 'mid', 42, 4],
     ])
     expect(battle.unit('dian-wei')!.state).toBe('frontline')
     while (battle.elapsed < 42) battle.step()
@@ -147,10 +147,10 @@ describe('经理人三路比赛', () => {
   it('胜率用可复现的固定试验数，重排首发改变同一组种子的对照结果', () => {
     const game = new Campaign(207, true)
     const solo = estimateWinRate(game.planThreeLane(formation(game))!)
-    const paired = estimateWinRate(game.planThreeLane(formation(game, { lanes: ['top', 'bot', 'mid', 'mid', 'bot'] }))!)
+    const paired = estimateWinRate(game.planThreeLane(formation(game, { lanes: ['bot', 'mid', 'bot', 'top', 'mid'] }))!)
     expect(paired.rounds).toBe(32)
     expect(paired.rounds).toBe(solo.rounds)
-    expect(estimateWinRate(game.planThreeLane(formation(game, { lanes: ['top', 'bot', 'mid', 'mid', 'bot'] }))!)).toEqual(paired)
+    expect(estimateWinRate(game.planThreeLane(formation(game, { lanes: ['bot', 'mid', 'bot', 'top', 'mid'] }))!)).toEqual(paired)
     expect(paired.wins).not.toBe(solo.wins)
   })
 })

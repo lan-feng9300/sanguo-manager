@@ -1,5 +1,5 @@
 import type { Hero } from '../core/model'
-import { stars } from '../core/model'
+import { heroStars } from '../core/model'
 const paths: Record<string, string> = {
   map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15m6-12v15',
   scroll:
@@ -125,8 +125,8 @@ export function Emblem({ h }: { h: Hero }) {
 }
 export function Stars({ h }: { h: Hero }) {
   return (
-    <span className="stars" aria-label={stars(h.rating) + '星'}>
-      {'★'.repeat(stars(h.rating))}
+    <span className="stars" aria-label={heroStars(h) + '星'}>
+      {'★'.repeat(heroStars(h))}
     </span>
   )
 }

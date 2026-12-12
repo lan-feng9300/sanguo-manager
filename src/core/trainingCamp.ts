@@ -19,8 +19,14 @@ export function trainingTier(value: number) {
   return value >= 95 ? 3 : value >= 85 ? 2 : value >= 70 ? 1 : 0
 }
 
-export type CampActivity = { kind: 'recovery' } | { kind: 'training'; ability: Ability; gain?: number }
+export type CampActivity = { kind: 'recovery' } | { kind: 'training'; ability: Ability; gain?: number; originId?: string }
 export type CampAssignment = { officerId: string; turn: number; dueTurn: number; cost: number } & CampActivity
+
+export type TrainingChange = { officerId: string; ability: Ability; before: number; after: number }
+export type TrainingImpact = { metricBefore: number; metricAfter: number; scoreBefore: number; scoreAfter: number }
+export type TrainingResult = TrainingChange & {
+  name: string; ratingBefore: number; ratingAfter: number; originId?: string; team?: TrainingImpact
+}
 
 export function recoveryOutlook(officer: Hero, turn: number) {
   const injury = Math.max(0, officer.injured - 1 - RECOVERY_INJURY)

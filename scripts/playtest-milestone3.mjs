@@ -33,6 +33,7 @@ async function createFixture() {
   const page = await browser.newPage()
   try {
     await page.goto(url.toString())
+    await page.getByRole('button', { name: '原版战役', exact: true }).click()
     assert.match(await page.getByRole('region', { name: '荆襄短届演武' }).innerText(), /己将赛后送还，重伤缺阵三旬/)
     return await page.evaluate(async () => {
       const { Campaign } = await import('/src/core/campaign.ts')

@@ -11,6 +11,7 @@ import type { FieldMark, FieldTactics, LaneMark } from '../render3d/fieldTactics
 import type { Stage } from '../render3d/stage'
 import { loadArmyAssets, type ArmyAssets } from '../render3d/unitAssets'
 import { officerPortrait } from '../render3d/officerPortraits'
+import { CampName } from './CampFace'
 import './battle3d.css'
 
 const DESCRIPTIONS: Record<Stance, string> = {
@@ -34,7 +35,7 @@ const fallbackArt = (assets: ArmyAssets | undefined, officer: Pick<Squad, 'id' |
 
 function PortraitArt({ name, src, fallback }: { name: string; src?: string; fallback?: string }) {
   const [failed, setFailed] = useState<string[]>([])
-  const image = [src, fallback].find((url) => url && !failed.includes(url))
+  const image = !name.endsWith('（虚拟）') && [src, fallback].find((url) => url && !failed.includes(url))
   return image ? (
     <img
       className={'b3-art' + (image === fallback ? ' b3-art-unit' : '')}
@@ -59,8 +60,9 @@ function Strength({ game, tactics, revealEnemy }: { game?: ThreeLaneBattle; tact
   const limit = THREE_LANE_RULES.duration.limit
   const lateScores = !game?.objective && forces && game?.takingOrders && game.elapsed >= limit - 8 && scoreLabels(forces.shu.score, forces.wei.score)
   const objective = game?.objective && (game.decision?.objective?.lanes ?? game.objectiveLines())
-  const gates = game?.decision?.objective?.gates ?? (game?.takingOrders ? game.gateStatus() : [])
+  const gates = game?.decision?.objective?.gates ?? (game?.takingOrders ? game.gateStatus(true) : [])
   const recent = game?.takingOrders ? game.facts.filter((fact) => game.elapsed - fact.time <= 4.5) : []
+  const triggered = game?.takingOrders ? game.commands.filter(c => c.source !== '手令' && game.elapsed - c.time <= 5) : []
   const actions = recent.filter(({ kind }) => kind === 'flank' || kind === 'hold' || kind === 'halt')
   const signals: { fact: (typeof recent)[number]; actors: string[] }[] = []
   for (const fact of actions) {
@@ -74,7 +76,7 @@ function Strength({ game, tactics, revealEnemy }: { game?: ThreeLaneBattle; tact
   return (
     <div className="b3-score" data-battle-hud>
       <div className="b3-tug">
-        <strong className="b3-shu">蜀军</strong>
+        <strong className="b3-shu">{game?.friendlyName ?? '蜀'}军</strong>
         <div className="b3-tug-track">
           {(['shu', 'wei'] as const).map((side) => {
             const full = game?.initialStrength[side] ?? TOTAL_STRENGTH[side]
@@ -105,7 +107,7 @@ function Strength({ game, tactics, revealEnemy }: { game?: ThreeLaneBattle; tact
         {relief && <p className="b3-relief-status" role="status">前线无人 · 可派{relief.names.join('、')}接应<br />
           {objective ? '应在夺旗或时限前下令' : '还可下令 ' + relief.seconds + ' 秒'}</p>}
         {lateScores && game && <p className="b3-limit-status">距时限 {Math.ceil(limit - game.elapsed)} 秒 · 当前裁决分<br />
-          蜀 {lateScores.shu} ／ {game.enemyName} {lateScores.wei}</p>}
+          {game.friendlyName} {lateScores.shu} ／ {game.enemyName} {lateScores.wei}</p>}
         {pursuit && game && <p className="b3-pursuit-status" role="timer" data-pursuer={pursuit.side}>
           {pursuit.side === 'shu' ? '胜局已定，追击争取俘将' : '我军退败，' + game.enemyName + '军正在追击'} · 剩余 {Math.ceil((pursuit.endTick - game.tick) * BATTLE_STEP)} 秒
         </p>}
@@ -120,38 +122,70 @@ function Strength({ game, tactics, revealEnemy }: { game?: ThreeLaneBattle; tact
             const edge = score > 57 ? '占优' : score < 43 ? '吃紧' : '均势'
             const progress = objective?.find((line) => line.lane === lane)?.progress
             const gate = gates.find((item) => item.lane === lane)
-            const gateText = gate && (game?.decision?.objective?.lane === lane ? gate.lead + '夺旗' : !gate.advancing ? gate.lead + '固守' :
-              gate.distance === 0 ? gate.lead + '已到门' :
-                gate.side === 'wei' ? gate.distance < 5 ? gate.lead + '逼近我营' : '我营告急' :
-                  gate.blocker ? '未到门 · ' + gate.blocker + '挡路' : gate.lead + '尚未到门')
+            const delta = game?.takingOrders ? game.progressDelta[lane] : 0
+            const trend = delta > 0 ? '我进' : delta < 0 ? '敌进' : '持平'
+            const captured = game?.decision?.objective?.kind === 'flag' && game.decision.objective.lane === lane
+            const gateText = gate && (captured ? gate.lead + '夺旗' :
+              gate.distance === 0 ? gate.lead + '到门 · 未夺旗' :
+              gate.blocker ? gate.lead + '未到门 · ' + gate.blocker + '阻击' :
+              !gate.advancing ? gate.lead + '固守 · 未到门' :
+              Math.abs(progress ?? 0) >= 70 ? gate.lead + '未到门 · 余' + (Math.ceil(gate.distance * 10) / 10).toFixed(1) : '')
             return (
-              <div key={lane} title={label + ' · ' + (gateText || status || '蜀军优势 ' + Math.round(score) + '%')}>
+              <div key={lane} title={label + ' · ' + (gateText || status || (game?.friendlyName ?? '蜀') + '军优势 ' + Math.round(score) + '%')}>
                 <span>{label}</span>
                 {progress !== undefined
-                  ? <small className="b3-objective-number">{progress ? (progress > 0 ? '蜀 ' : game?.enemyName + ' ') + Math.floor(Math.abs(progress)) : '交锋 0'}</small>
+                  ? <small className="b3-objective-number">{progress ? (progress > 0 ? (game?.friendlyName ?? '蜀') + ' ' : game?.enemyName + ' ') + (Math.abs(progress) < 1 ? '<1' : Math.floor(Math.abs(progress))) : '交锋 0'}</small>
                   : status ? <small data-lane-tactics={cue?.mark}>{status}</small>
                   : <>
                   {game?.managed && <small data-lane-edge={lane} data-edge={edge}><i aria-hidden="true" />{edge}</small>}
-                  <div role="meter" aria-label={label + '蜀军优势'} aria-valuenow={Math.round(score)}><i style={{ width: pct(score) }} /></div>
+                  <div role="meter" aria-label={label + (game?.friendlyName ?? '蜀') + '军优势'} aria-valuenow={Math.round(score)}><i style={{ width: pct(score) }} /></div>
                 </>}
+                {progress !== undefined && <small data-lane-edge={lane} data-edge={edge} data-trend={trend}>
+                  {game?.takingOrders ? trend : '裁决'}{game?.takingOrders && situation?.occupied && ' · ' + edge}
+                </small>}
                 {progress !== undefined && <div className="b3-objective-track" role="meter" aria-label={label + '夺旗进度'}
-                  aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.trunc(progress)}>
+                  aria-valuemin={-100} aria-valuemax={100} aria-valuenow={progress}>
                   <i data-side={progress >= 0 ? 'shu' : 'wei'}
                     style={{ left: pct(50 + Math.min(0, progress) / 2), width: pct(Math.abs(progress) / 2) }} />
                 </div>}
                 {progress !== undefined && <small className="b3-lane-signal" data-gate-side={gate?.side}
-                  data-lane-tactics={gateText ? undefined : cue?.mark}>{gateText || status || ' '}</small>}
+                  data-lane-tactics={gateText ? undefined : cue?.mark}>{gateText || status || (game?.takingOrders ? '争夺中' : '未夺旗')}</small>}
               </div>
             )
           })}
         </div>}
       </div>
-      {signals.map(({ fact, actors }) => <p key={fact.time + '/' + fact.kind + '/' + fact.actor + '/' + fact.target}
+      {triggered.map(c => <p key={c.time + c.text} className="b3-field-fact" data-automatic-order={c.source}>
+        {c.source} · {LANE_INFO[c.lane].label}{c.text}{c.executed && ' · ' + c.executed.text}
+      </p>)}
+      {signals.slice(0, Math.max(0, 2 - triggered.length)).map(({ fact, actors }) => <p key={fact.time + '/' + fact.kind + '/' + fact.actor + '/' + fact.target}
         className="b3-field-fact" data-field-signal={fact.kind} data-signal-actor={fact.actor} data-signal-actors={actors.join(' ')}>
         {actors.length === 1 ? fact.text : LANE_INFO[fact.lane].label + actors.map((id) => game?.unit(id)?.name).join('、') + '奉固守令，压住追击'}
       </p>)}
     </div>
   )
+}
+
+function ReservePreview({ game, ctrl, seat, reserve }: {
+  game: ThreeLaneBattle; ctrl: BattleController; seat: number; reserve: Squad
+}) {
+  const drop = ctrl.reserveDrop
+  return <div className="b3-reserve-estimate" role="status" aria-label={reserve.name + '增援预计到达'}>
+    {LANES.map(lane => {
+      const aimed = drop?.lane === lane ? drop : undefined
+      const plan = game.reliefPlan(seat, lane, aimed?.unitId, aimed?.secret)
+      const outgoing = plan.ok && plan.outgoing
+      const from = outgoing && outgoing.lane !== lane ? LANE_INFO[outgoing.lane].label : ''
+      return <button type="button" key={lane} data-plan-lane={lane} aria-pressed={!!aimed} disabled={!plan.ok}
+        onFocus={() => ctrl.focusReserveTarget(lane)} onClick={() => ctrl.settleLane(lane)}>
+        <b>{LANE_INFO[lane].label} · {reserve.name}上</b>
+        <span>{!plan.ok ? '暂不可派' : outgoing ? from + outgoing.name + '下' : '纯增援'}</span>
+        <small>{aimed?.secret ? '入密道' : '到阵'} {game.arrivalEstimate(reserve, lane).toFixed(1)}秒</small>
+      </button>
+    })}
+    <small>{drop ? (drop.secret ? '密道奇袭 · 入道后绕行约6秒' : drop.unitId ? '指定接替' : '按战线派遣') + ' · ' + LANE_INFO[drop.lane].label :
+      '点选或拖向战线、将牌' + (ctrl.canChooseRaid ? '或密道入口' : '')} · Esc 取消</small>
+  </div>
 }
 
 const shieldGlyph = 'M12 3 20 6v5c0 4.5-3.5 7.7-8 10-4.5-2.3-8-5.5-8-10V6z M12 6v11 M7 9l5-2 5 2'
@@ -162,7 +196,20 @@ const armGlyphs: Record<Arm, string> = {
   lightCavalry: horseGlyph, spearCavalry: horseGlyph,
 }
 
-function UnitPlate({ squad, fallback, active, aimingSpell, receivingRear, aimed, open, call, fieldMark, rearLabel, select, retreat, attach }: {
+function rearStatus(game: ThreeLaneBattle, s: Squad) {
+  if (s.march?.from) return LANE_INFO[s.march.from].label + ' → ' + LANE_INFO[s.lane].label
+  const task = s.rearTask
+  if (!task) return
+  if (!task.allyId) {
+    if (game.order(s) === 'guard') return '固守 · 可改援'
+    return task.eta > 0 ? Math.ceil(task.eta) + '秒后自动转援' : '迎敌 · 可改援'
+  }
+  const state = task.phase === 'moving' ? '约' + Math.ceil(task.eta) + '秒' :
+    task.phase === 'escorting' ? '随阵' : s.arm === 'archer' ? '射界内' : '就阵'
+  return '援' + (game.unit(task.allyId)?.name ?? '') + ' · ' + state
+}
+
+function UnitPlate({ squad, fallback, active, aimingSpell, receivingRear, aimed, open, call, fieldMark, rearLabel, focusTarget, select, retreat, attach }: {
   squad: Squad
   fallback?: string
   active: boolean
@@ -173,6 +220,7 @@ function UnitPlate({ squad, fallback, active, aimingSpell, receivingRear, aimed,
   call?: SkillCall
   rearLabel?: string
   fieldMark?: FieldMark
+  focusTarget: () => void
   select: () => void
   retreat: () => void
   attach: (element: HTMLDivElement | null) => void
@@ -209,7 +257,7 @@ function UnitPlate({ squad, fallback, active, aimingSpell, receivingRear, aimed,
         <small className="b3-grade">{grade}</small>
       </span>
       <span className="b3-unit-details">
-        <strong>{squad.name}{danger && <small className="b3-danger-label">危殆</small>}{squad.state === 'marching' && <small>驰援</small>}{squad.state === 'raiding' && <small>密道</small>}{retreating && <small>{squad.state === 'routed' ? '溃退' : '归营'}</small>}</strong>
+        <strong><CampName officer={squad} />{danger && <small className="b3-danger-label">危殆</small>}{squad.state === 'marching' && <small>驰援</small>}{squad.state === 'raiding' && <small>密道</small>}{retreating && <small>{squad.state === 'routed' ? '溃退' : '归营'}</small>}</strong>
         {vitals}
       </span>
     </>
@@ -224,7 +272,7 @@ function UnitPlate({ squad, fallback, active, aimingSpell, receivingRear, aimed,
       <div className="b3-unit-anchor">
         {call && tier === 'legend' && <span key={call.key} className="b3-skill-call" data-skill={call.skill}>{call.title}！</span>}
         {canRecall || aimingSpell || receivingRear
-          ? <button className="b3-unit-badge" type="button" title={details} aria-label={details} aria-expanded={canRecall && !aimingSpell ? open : undefined} onClick={select}>{insignia}</button>
+          ? <button className="b3-unit-badge" type="button" title={details} aria-label={details} aria-expanded={canRecall && !aimingSpell ? open : undefined} onFocus={focusTarget} onClick={select}>{insignia}</button>
           : <span className="b3-unit-badge" title={details}>{insignia}</span>}
         {rearLabel && <small className="b3-rear-label">{rearLabel}</small>}
         {canRecall && (
@@ -342,7 +390,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
             ref={(element) => { if (element) terrainLabels.current.set(lane, element); else terrainLabels.current.delete(lane) }}
             className="b3-terrain-label" tabIndex={selection?.kind === 'reserve' ? 0 : -1}
             aria-disabled={selection?.kind !== 'reserve'} title={TERRAIN_DETAILS[lane]}
-            onClick={() => ctrl?.settleLane(lane)}>
+            onFocus={() => ctrl?.focusReserveTarget(lane)} onClick={() => ctrl?.settleLane(lane)}>
             {LANE_INFO[lane].label}<small>{LANE_INFO[lane].terrain}</small>
           </button>
         ))}
@@ -350,7 +398,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
           <button key={lane} type="button" data-raid-entrance={lane}
             ref={(element) => { if (element) raidEntrances.current.set(lane, element); else raidEntrances.current.delete(lane) }}
             className="b3-terrain-label b3-raid-entrance" aria-label={LANE_INFO[lane].label + '密道入口'}
-            onClick={() => ctrl.settleRaid(lane)}>
+            onFocus={() => ctrl.focusReserveTarget(lane, undefined, lane)} onClick={() => ctrl.settleRaid(lane)}>
             {LANE_INFO[lane].label}密道<small>奇袭</small>
           </button>
         ))}
@@ -361,13 +409,13 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
           (holdsLine(s) || s.state === 'raiding' || s.state === 'marching' || s.state === 'retreating' || s.state === 'routed')).map((s) => (
           <UnitPlate key={s.id} squad={s} active={active} aimingSpell={selection?.kind === 'spell'} fallback={fallbackArt(pictorial.current, s)}
             receivingRear={active && !!game.unit(openUnit)?.rearTask && !s.rearTask && s.side === 'shu' && onField(s)}
-            rearLabel={active && s.rearTask ? (s.rearTask.allyId ? '援' + (game.unit(s.rearTask.allyId)?.name ?? '') + ' · ' +
-              (s.rearTask.phase === 'moving' ? '约' + Math.ceil(s.rearTask.eta) + '秒' : s.rearTask.phase === 'escorting' ? '随阵' : s.arm === 'archer' ? '射界内' : '就阵') : '就地待令') : undefined}
+            rearLabel={active ? rearStatus(game, s) : undefined}
             fieldMark={tactics?.units.get(s.id)}
             call={tactics?.quietSkill(s.id, game) ? undefined : ctrl?.calls.find((c) => c.unitId === s.id)}
             aimed={s.id === ctrl?.targetId || active && !!game.unit(openUnit)?.rearTask && s.side === 'shu' && !s.rearTask && onField(s)} open={s.id === openUnit && active}
+            focusTarget={() => { if (s.side === 'shu') ctrl?.focusReserveTarget(s.lane, s.id) }}
             select={() => {
-              if (ctrl?.castOnUnit(s) || s.side !== 'shu') return
+              if (ctrl?.castOnUnit(s) || s.side !== 'shu' || ctrl?.settleUnit(s)) return
               const rear = game.unit(openUnit)
               if (active && rear?.rearTask && !s.rearTask && ctrl?.assignRear(rear.id, s.id)) setOpenUnit(null)
               else if (!selection) setOpenUnit((id) => id === s.id ? null : s.id)
@@ -423,7 +471,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
         <section className="b3-result" role="status" data-battle-hud>
           <div>
             <strong>{game.sideName(game.winner)}军得胜</strong>
-            {game.decision && <BattleExplanation decision={game.decision} captures={game.pursuit?.captures} />}
+            {game.decision && <BattleExplanation compact decision={game.decision} captures={game.pursuit?.captures} />}
           </div>
           <div className="b3-result-actions">
             <button type="button" onClick={onComplete ?? reset}>{onComplete ? '战后论功' : '再演一局'}</button>
@@ -453,24 +501,22 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
               </div>
             ))}
           </div>
-          {game?.objective && active && game.unit(openUnit)?.state === 'frontline' && (() => {
-            const unit = game.unit(openUnit)!
-            if (unit.rearTask) return <div className="b3-transfer b3-rear-command" role="status">{unit.name} · 点前将改派
-              {unit.arm === 'archer' && <span>射程 {game.attackRange(unit).toFixed(1)}</span>}</div>
-            return <div className="b3-transfer" aria-label={unit.name + '跨路调兵'}>{unit.name}
-              {adjacentLanes(unit.lane).map((lane) => <button key={lane} type="button"
-                aria-label={'调往' + LANE_INFO[lane].label}
-                onClick={() => { if (ctrl?.transfer(unit.id, lane)) setOpenUnit(null) }}>调往{LANE_INFO[lane].label} · {game.arrivalEstimate(unit, lane).toFixed(1)} 秒</button>)}
-            </div>
-          })()}
         </section>
 
         <section className="b3-rear" aria-label="后营预备队">
+          {game?.objective && active && !selection && game.unit(openUnit)?.state === 'frontline' && (() => {
+            const unit = game.unit(openUnit)!
+            if (unit.rearTask) return <div className="b3-transfer b3-rear-command" role="status">{unit.name} · 点前将改派
+              {unit.arm === 'archer' && <span>射程 {game.attackRange(unit).toFixed(1)}</span>}</div>
+            return <div className="b3-transfer" aria-label={unit.name + '跨路调兵'}>{unit.name} · {LANE_INFO[unit.lane].label}
+              {adjacentLanes(unit.lane).map((lane) => <button key={lane} type="button"
+                aria-label={'调往' + LANE_INFO[lane].label}
+                onClick={() => { if (ctrl?.transfer(unit.id, lane)) setOpenUnit(null) }}>→ {LANE_INFO[lane].label} {game.arrivalEstimate(unit, lane).toFixed(1)} 秒</button>)}
+            </div>
+          })()}
           <h2>后营预备队</h2>
-          {game?.objective && reserve && <div className="b3-reserve-estimate" role="status" aria-label={reserve.name + '增援预计到达'}>
-            {reserve.name}预计到阵 {LANES.map((lane) => <span key={lane}>{LANE_INFO[lane].label} {game.arrivalEstimate(reserve, lane).toFixed(1)}秒</span>)}
-            <small>点选或拖向战线、将牌{ctrl?.canChooseRaid && '或密道入口'}</small>
-          </div>}
+          {game?.objective && reserve && ctrl && selection?.kind === 'reserve' &&
+            <ReservePreview game={game} ctrl={ctrl} seat={selection.seat} reserve={reserve} />}
           <div className="b3-reserve-cards">
             {INITIAL_RESERVES.map((fallback, i) => {
               const battle = game ?? initialBattle
@@ -499,7 +545,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
                   </span>
                   <span className="b3-card-corner" aria-hidden="true" />
                   {s.role === 'assassin' && <span className="b3-raider">奇兵</span>}
-                  <span className="b3-reserve-text"><strong>{s.name}</strong><small>{status.includes('%') ? status :
+                  <span className="b3-reserve-text"><strong><CampName officer={s} /></strong><small>{status.includes('%') ? status :
                     status + ' · ' + Math.floor(game?.unit(s.id)?.stamina ?? 100) + '%'}</small></span>
                   {resting && <span className="b3-recovery" aria-hidden="true"><i style={{ width: pct(stamina) }} /></span>}
                 </button>

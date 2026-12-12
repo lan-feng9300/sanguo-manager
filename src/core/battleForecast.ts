@@ -4,7 +4,7 @@ import { EXPEDITION_SEED, LANES, ThreeLaneBattle, combatModifiers, isCavalry, te
 export type ForecastInput = { formation: Formation; stamina: Readonly<Record<string, number>>; setup: BattleSetup }
 export const FORECAST_ROUNDS = 32
 export const FORECAST_RULE = '按开局部署与默认行为作战。第 8、28 秒向兵力最多的敌军前线落火，第 12、26、41 秒依次尝试派出后营第 1、2、3 席，驰援当时最吃紧的交战路。全程 1×，无其他指令。'
-export const OBJECTIVE_FORECAST_RULE = '双方按假设敌阵与当前开局布置作战。我军经理未下临场军令、未施放锦囊，已设置的失守接应预案照常执行。守军按假设的援军时机与军令行动。'
+export const OBJECTIVE_FORECAST_RULE = '双方按假设敌阵与当前开局布置作战。我军经理未下临场军令、未施放锦囊，已设置的失守接应和条件军令照常执行。守军按假设的援军时机与军令行动。'
 export const FORECAST_SEEDS = Array.from({ length: FORECAST_ROUNDS }, (_, index) => EXPEDITION_SEED + index * 104729)
 
 export const COMPARISONS = {

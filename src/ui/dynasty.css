@@ -1,0 +1,158 @@
+.save-warning {
+  position: fixed;
+  inset: 0 0 auto;
+  text-align: center;
+  padding: 6px;
+  color: #ffe9bf;
+  background: #8b3526;
+  z-index: 100;
+}
+.campaign-app main > .training-returns { margin: 0 0 14px; }
+.campaign-app .heading { gap: 12px; }
+.campaign-app .heading > :is(:first-child,.turn) { flex: none; }
+.dynasty-actions, .dynasty-actions > span, .season-totals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+}
+.dynasty-actions > span { color: #c9b594; gap: 5px; font-size: 13px; }
+.dynasty-actions > span svg { color: #cda667; }
+.dynasty-actions > span b { color: #f4dfb5; font-size: 14px; }
+.dynasty-actions button { gap: 6px; padding-inline: 10px; font-size: 13px; }
+.dynasty-actions button.textbtn { padding: 6px 0; font-size: 12px; border-bottom: 1px solid #746044; }
+.dynasty-actions [data-new-season=true] { color: #ffe0a5; border-color: #caa360; background: #653524; }
+.dynasty-entry.gold { min-height: 42px; box-shadow: inset 0 0 0 2px #a1784155, 0 4px 18px #e7ac3512; }
+.dynasty-rest { display: block; margin-top: 9px; }
+.intel p .first-conquest { display: grid; gap: 3px; }
+.intel p .first-conquest b { color: #f5cd83; font-weight: 650; }
+.hero-card .camp-face { width: clamp(40px, 4.6vw, 60px); aspect-ratio: 1; border: 1px solid #988254; flex: none; }
+.season-review h2 { margin-top: 10px; }
+.season-totals { justify-content: space-between; margin-top: 16px; padding-block: 10px; border-block: 1px solid #947348; }
+.season-totals span { font-size: 13px; }
+.season-review dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; }
+.season-review dt { color: #d3b582; }
+.season-review dd { margin: 0; }
+.visit-hall {
+  display: grid;
+  grid-template-columns: minmax(0, 1.14fr) minmax(330px, 1fr);
+  align-items: start;
+  gap: clamp(16px, 2vw, 34px);
+  margin: 0 auto;
+}
+.visit-list ul { margin: 0; padding: 0; list-style: none; }
+.visit-list li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+  min-height: clamp(75px, 10.5vh, 110px);
+  padding: 10px clamp(14px, 2vw, 30px);
+  background: linear-gradient(105deg, #5b472552, #25211955);
+  border-bottom: 1px solid #554429;
+}
+.visit-list li[data-count="0"] { background: transparent; }
+.visit-list li[data-count="0"] strong { color: #d4c4a9; }
+.visit-list li[data-count="0"] .visit-seal { filter: saturate(.45); }
+.visit-list li strong { display: flex; align-items: center; gap: 9px; color: #ffdb90; font: 700 20px var(--kai); }
+.visit-list li b { font: 600 16px Georgia, serif; }
+.visit-list li small { display: block; margin-top: 4px; }
+.visit-seal {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 50px;
+  writing-mode: vertical-rl;
+  font: 700 15px/1 var(--kai);
+  letter-spacing: 2px;
+  color: #f6dfb6;
+  background: #405546;
+  border: 3px double #b39769;
+  border-radius: 7px 2px;
+}
+[data-visit=town] .visit-seal { background: #53402b; }
+[data-visit=county] .visit-seal { background: #374a52; }
+[data-visit=fort] .visit-seal { background: #593a40; }
+[data-visit=capital] .visit-seal { background: #873823; }
+.visit-odds { padding: 13px clamp(14px, 2vw, 30px); background: #262319; }
+.visit-odds summary { cursor: pointer; color: #edcf98; }
+.visit-odds summary span { float: right; color: #c9b999; font-size: 12px; line-height: 21px; }
+.visit-odds table { margin: 10px 0; width: 100%; border-collapse: collapse; }
+.visit-odds td, .visit-odds th { border-bottom: 1px solid #4c402c; padding: 5px; text-align: center; font-size: 13px; }
+.visit-odds th { color: #dcc598; }
+.visit-odds p { color: #cbbda6; font-size: 12px; }
+.visit-reveal {
+  display: grid;
+  min-height: calc(96px + 5 * clamp(75px, 10.5vh, 110px));
+  padding: 18px;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at center, #4b371866, #151711df),
+    url('/art/fortress.jpg') center / cover;
+}
+.visit-reveal::before { content: ''; position: absolute; inset: 7px; z-index: -1; border: 1px solid #daa95b55; }
+.visit-empty { text-align: center; color: #ffebbf; text-shadow: 0 2px 5px #070803; }
+.visit-empty > span {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  font: 700 36px var(--kai);
+  letter-spacing: 7px;
+  padding: 14px 7px 7px;
+  color: #ffdfa2;
+  border: 4px double #edba7c;
+  background: #8d3023eb;
+  transform: rotate(-5deg);
+  box-shadow: 0 4px 22px #1e1104af;
+}
+.visit-empty h2 { font-size: 32px; letter-spacing: 4px; margin-top: 16px; }
+.visit-empty p { max-width: 18em; margin: 8px auto; padding: 8px 12px; line-height: 1.8; background: #1e1b13af; color: #f6e8c8; }
+.visit-result { width: min(95%, 290px); text-align: center; display: grid; gap: 10px; }
+.visit-result .talent-card {
+  grid-template-rows: clamp(180px, 27vh, 295px) auto auto;
+  border: 1px solid #dcb670;
+  box-shadow: 0 10px 28px #150d04ad;
+}
+.visit-result .talent-card[data-quality="7"] { box-shadow: 0 0 22px #e7b43c96, inset 0 0 0 3px #ebc074; }
+.visit-result > small { color: #f5e5c3; background: #181711dd; padding: 5px; }
+.visit-result .gold { min-height: 43px; font-size: 16px; }
+.visit-result [role=alert] { color: #ffcc9c; }
+@media (prefers-reduced-motion: no-preference) {
+  .visit-result { animation: visit-arrival .53s var(--ease) both; }
+  @keyframes visit-arrival {
+    from { opacity: 0; transform: translateY(16px) scale(.94); filter: brightness(2); }
+    to { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1); }
+  }
+}
+@media (max-width: 1110px) {
+  .campaign-app .heading:has(.dynasty-actions) { flex-wrap: wrap; }
+  .dynasty-actions { order: 1; width: 100%; justify-content: flex-start; }
+  .visit-list li { gap: 11px; }
+  .visit-list li button { padding-inline: 13px; }
+}
+@media (max-width: 760px) {
+  .campaign-app .heading:has(.dynasty-entry) { flex-wrap: wrap; }
+  .dynasty-entry.gold { order: 1; width: 100%; min-height: 36px; }
+  .dynasty-actions { gap: 7px 11px; }
+  .dynasty-actions button { font-size: 12px; min-height: 32px; padding-inline: 7px; }
+  .campaign-app .dispatch { flex-wrap: wrap; }
+  .campaign-app .dispatch > span { min-width: 45%; }
+  .campaign-app .dispatch .sub { padding-inline: 8px; }
+  .visit-hall { grid-template-columns: 1fr; gap: 12px; }
+  .visit-list li { padding: 7px 12px; min-height: 64px; }
+  .visit-list li small, .visit-odds summary span { font-size: 11px; }
+  .visit-list li strong { font-size: 17px; }
+  .visit-seal { width: 29px; height: 46px; font-size: 14px; }
+  .visit-reveal { min-height: 230px; }
+  .visit-empty > span { font-size: 23px; }
+  .visit-empty h2 { font-size: 26px; margin-top: 7px; }
+  .visit-result .talent-card { grid-template-rows: 195px auto auto; }
+}
+@media (max-width: 375px) {
+  .dynasty-actions > span { font-size: 12px; }
+  .campaign-app[data-dynasty] .turn svg { display: none; }
+  .campaign-app[data-dynasty] .chapter { letter-spacing: 1px; }
+  .visit-odds summary span { float: none; display: block; }
+}

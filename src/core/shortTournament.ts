@@ -18,16 +18,16 @@ export const TOURNAMENT_FINISH = {
   champion: '冠军', 'runner-up': '亚军', semifinalist: '四强', 'first-round': '首轮出局', missed: '缺席出局',
 } as const
 
-export function tournamentSchedule(enrolled: number) {
+export function tournamentSchedule(enrolled: number, northLord = '曹操') {
   return TOURNAMENT_ROUNDS.map((round) => ({ ...round, turn: enrolled + round.after,
-    city: tournamentCity('cup-' + round.opponent)! }))
+    city: tournamentCity('cup-' + round.opponent, northLord)! }))
 }
 
-export function tournamentCity(id: string): City | undefined {
+export function tournamentCity(id: string, northLord = '曹操'): City | undefined {
   const round = TOURNAMENT_ROUNDS.find(({ opponent }) => id === 'cup-' + opponent)
   if (!round) return
   const city = cities().find(({ id }) => id === round.opponent)!
   const opponent = REHEARSAL_OPPONENTS.find(({ id }) => id === round.opponent)!
-  return { ...city, id, name: city.name + '演武场', commander: opponent.commander,
+  return { ...city, id, name: city.name + '演武场', commander: round.opponent === 'wan' ? northLord : opponent.commander,
     owner: opponent.garrison?.owner ?? 'wei', soldiers: round.troops }
 }

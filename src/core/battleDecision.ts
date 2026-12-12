@@ -24,11 +24,25 @@ export type GateStatus = {
   side: Side
   distance: number
   lead: string
+  leadId?: string
   blocker?: string
   advancing: boolean
 }
 
+export type CommandRecord = {
+  source: '手令' | '失守接应' | '条件军令'
+  time: number
+  lane: Lane
+  text: string
+  executed?: { time: number; text: string }
+  next?: { time: number; text: string }
+}
+
 export type BattleDecision = {
+  commands?: CommandRecord[]
+  advice?: string
+  otherLane?: Lane
+
   reason: 'pursuit' | 'time'
   winner: Side
   time: number
@@ -61,14 +75,14 @@ export function scoreLabels(shu: number, wei: number) {
   return { shu: shu.toFixed(digits), wei: wei.toFixed(digits) }
 }
 
-export function timeDecision(forces: BattleDecision['forces'], enemyName: string) {
+export function timeDecision(forces: BattleDecision['forces'], enemyName: string, friendlyName = '蜀') {
   const { shu, wei } = forces
   const { shu: left, wei: right } = scoreLabels(shu.score, wei.score)
   const bothOff = !shu.fieldCount && !wei.fieldCount
   const opening = bothOff ? '时限已至，双方均已离阵' : '两军战至时限'
   if (!!shu.fieldCount !== !!wei.fieldCount) {
     const winner = shu.fieldCount ? 'shu' : 'wei'
-    return { winner, summary: '时限已至，仅' + (shu.fieldCount ? '蜀' : enemyName) + '军仍有部队在阵。' } as const
+    return { winner, summary: '时限已至，仅' + (shu.fieldCount ? friendlyName : enemyName) + '军仍有部队在阵。' } as const
   }
   if (shu.score === wei.score) {
     return { winner: 'wei', summary: opening + '，双方同为 ' + left + ' 分，守方' + enemyName + '军守住城池。' } as const
@@ -77,7 +91,7 @@ export function timeDecision(forces: BattleDecision['forces'], enemyName: string
   const leader = forces[winner], other = winner === 'shu' ? wei : shu
   const advantage = leader.fieldScore - other.fieldScore >= leader.rearScore - other.rearScore ? '在阵得分' : '后营得分'
   const score = winner === 'shu' ? left + ' 比 ' + right : right + ' 比 ' + left
-  return { winner, summary: opening + '，' + (winner === 'shu' ? '蜀' : enemyName) + '军' + advantage + '占优，以 ' + score + ' 分得胜。' } as const
+  return { winner, summary: opening + '，' + (winner === 'shu' ? friendlyName : enemyName) + '军' + advantage + '占优，以 ' + score + ' 分得胜。' } as const
 }
 
 export function decisiveTurns(history: BattleTurn[], winner: Side, pursuit: boolean) {

@@ -112,10 +112,10 @@ describe('三前两后', () => {
 
   it('跨路射箭，守将的掩护时长与轮数归实际站位，弓伤归被射路', () => {
     const { battle } = expedition()
-    until(battle, 150)
-    battle.assignRear(bow, left)
-    until(battle, 240)
-    battle.assignRear(bow, right)
+    until(battle, 180)
+    expect(battle.assignRear(bow, left)).toBe(true)
+    until(battle, 270)
+    expect(battle.assignRear(bow, right)).toBe(true)
     until(battle, 1200)
     const cover = battle.review().covers.filter(c => c.guard === center && c.archer === bow)
     expect(cover.map(c => c.lane)).toEqual(['mid'])
@@ -140,6 +140,61 @@ describe('三前两后', () => {
       expect(battle.assignRear(id, left)).toBe(true)
     }
     expect(orders(battle).filter(e => e.action === 'release' && e.allyId === center)).toHaveLength(2)
+  })
+
+  it('前将换防后给两秒改派，未改派的弓手跟上原路接防者，自动调度不记作手令', () => {
+    const { battle } = expedition()
+    until(battle, 45)
+    expect(battle.deployReserve(0, 'mid', center).ok).toBe(true)
+    expect(battle.assignRear(horse, left)).toBe(true)
+    const commands = battle.commands.length
+    until(battle, 104)
+    expect(battle.unit(bow)?.rearTask?.phase).toBe('waiting')
+    until(battle, 106)
+    expect(battle.unit(horse)?.rearTask?.allyId).toBe(left)
+    expect(battle.unit(bow)?.rearTask?.allyId).toBe('wei-yan')
+    expect(battle.commands).toHaveLength(commands)
+    expect(orders(battle).filter(e => e.reason === 'automatic')).toMatchObject([
+      { unitId: bow, allyId: 'wei-yan', action: 'assign' },
+    ])
+    until(battle, 300)
+    expect(volleys(battle).some(e => e.kind === 'volley' && e.allyId === 'wei-yan')).toBe(true)
+  })
+
+  it('前将溃退，黄忠遵守固守令，解除后可自行转援并从原地走向战场', () => {
+    const { battle } = expedition()
+    until(battle, 10)
+    const archer = battle.unit(bow)!
+    const at = { x: archer.x, z: archer.z }
+    battle.setOrder(archer.lane, 'guard')
+    battle.unit(center)!.troops = 0
+    until(battle, 100)
+    expect(archer).toMatchObject({ ...at, rearTask: { phase: 'waiting' } })
+    battle.setOrder(archer.lane, 'push')
+    until(battle, 165)
+    expect([left, right]).toContain(archer.rearTask?.allyId)
+    expect(archer.x).toBeGreaterThan(at.x)
+  })
+
+  it('近敌接战时不丢下阵地，脱离后继续转援，前将全离阵仍能自行推进', () => {
+    const { battle } = expedition()
+    const archer = battle.unit(bow)!
+    const foe = battle.unit('cao-cao')!
+    battle.withdraw(center)
+    Object.assign(foe, { x: archer.x + 2, z: archer.z, lane: archer.lane })
+    until(battle, 65)
+    expect(archer.fighting).toBe(true)
+    expect(archer.rearTask?.phase).toBe('waiting')
+    foe.x = 10
+    battle.step()
+    expect([left, right]).toContain(archer.rearTask?.allyId)
+    battle.withdraw(left)
+    battle.withdraw(right)
+    battle.withdraw(horse)
+    const start = archer.x
+    until(battle, 140)
+    expect(archer.rearTask).toBeUndefined()
+    expect(archer.x).toBeGreaterThan(start)
   })
 
   it('敌方同类后援从对面营地出发，只接同阵营前将的任务', () => {

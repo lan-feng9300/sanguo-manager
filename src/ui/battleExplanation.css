@@ -6,8 +6,36 @@
 .battle-turns li { display: flex; align-items: baseline; gap: 8px; }
 .battle-turns time { color: #d4b578; font: 600 12px/1.4 Georgia, serif; font-variant-numeric: tabular-nums; }
 .battle-explanation .battle-spoils { margin: 5px 0 0; color: #e9c787; }
-.fm-honors > .battle-explanation { padding: 9px 16px; border-bottom: 1px solid #675238; background: #27251d; }
+.fm-honors > .battle-explanation { position: sticky; left: 0; background: #27251d; }
+.fm-honors #honors-details { padding: 6px 16px 10px; border-top: 1px solid #675238; }
 .fm-honors .battle-turns { display: flex; flex-wrap: wrap; gap: 2px 22px; }
 
 .battle-gates { color: #e5c69b; list-style: none; padding: 0; margin: 5px 0; }
 .battle-gates li + li { margin-top: 2px; }
+.battle-explanation p { margin: 3px 0; }
+.battle-explanation .battle-cause { font-size: 16px; color: #ffe3ad; }
+.battle-orders { margin: 6px 0; border-left: 2px solid #99825b; padding-left: 9px; font-variant-numeric: tabular-nums; }
+.battle-orders b, .battle-orders summary { color: #d8c08f; }
+.battle-orders summary { cursor: pointer; }
+.battle-advice { color: #b8d9bb; }
+.fm-verdict { flex: 1; }
+.fm-verdict .battle-advice { margin: 3px 0 0; }
+.fm-review-toggle {
+  padding: 7px 12px; border: 1px solid #9a7a46; background: #241d14; color: #efd3a0; white-space: nowrap;
+}
+.fm-review-toggle::after {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 10px;
+  border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg);
+}
+.fm-review-toggle[aria-expanded=true]::after { transform: rotate(225deg); margin-bottom: 0; }
+.fm-review-toggle:hover { border-color: #ebc688; }
+@media (max-width: 850px) {
+  .fm-verdict { flex-basis: 100%; }
+  .fm-honors-header { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .fm-honors .fm-honors-header { padding: 10px; gap: 8px; }
+  .fm-honors .fm-mvp { gap: 6px; font-size: 14px; }
+  .fm-honors .fm-survivors { padding-left: 8px; }
+  .fm-review-toggle { padding-inline: 6px; }
+}

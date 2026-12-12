@@ -123,6 +123,7 @@ let report = { layouts: {}, screenshots }
 let failure, audio, deckSec
 try {
   await page.goto(url)
+  await page.getByRole('button', { name: '原版战役', exact: true }).click()
   await page.getByRole('button', { name: '察看宛城' }).click()
   report.layouts.map = await fit(campaignControls)
   await shot('00-天下沙盘')

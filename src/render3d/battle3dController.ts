@@ -36,6 +36,7 @@ export class BattleController {
   speed: BattleSpeed = 1
   selected: Command | null = null
   targetId: string | null = null
+  reserveDrop?: Drop
   hint = ''
   calls: SkillCall[] = []
   eye?: SkillCall
@@ -210,6 +211,18 @@ export class BattleController {
     this.commit({ at: { x: 0, z: LANE_INFO[lane].z }, lane })
   }
 
+  focusReserveTarget(lane?: Lane, unitId?: string, secret?: EdgeLane) {
+    if (this.selected?.kind !== 'reserve' || this.drag) return
+    this.pointer = undefined
+    this.pointTo(lane ? { lane, unitId, secret, at: { x: 0, z: LANE_INFO[lane].z } } : undefined)
+  }
+
+  settleUnit(unit: Squad) {
+    if (this.selected?.kind !== 'reserve') return false
+    this.commit({ at: unit, lane: unit.lane, unitId: unit.id })
+    return true
+  }
+
   get canChooseRaid() {
     if (this.selected?.kind !== 'reserve') return false
     const unit = this.game.reserveInSeat(this.selected.seat)
@@ -261,6 +274,7 @@ export class BattleController {
       const name = command.spell === 'fire' ? '火墙' : '迷雾'
       hint = drop ? name + (this.drag?.moved ? ' · 松手施放' : ' · 点击此处施放') : name + '已选中 · 点击地面或将牌施放'
     } else if (command?.kind === 'reserve') {
+      this.reserveDrop = drop
       const plan = drop && this.game.reliefPlan(command.seat, drop.lane, drop.unitId, drop.secret)
       this.effects.aim(drop?.lane, undefined, undefined, plan?.ok ? plan.outgoing : undefined)
       targetId = plan?.ok ? plan.outgoing?.id ?? null : null
@@ -304,7 +318,7 @@ export class BattleController {
       return
     }
     // Buttons handle a tap or keyboard activation themselves. An actual drag commits above.
-    if (this.selected.kind === 'spell' && event.target instanceof Element && event.target.closest('.b3-unit-badge')) return
+    if (event.target instanceof Element && event.target.closest('.b3-unit-badge, [data-terrain-lane], [data-raid-entrance]')) return
     const drop = this.resolvePoint(event.clientX, event.clientY)
     if (drop) this.commit(drop)
     else if (this.selected.kind === 'spell' && event.target instanceof Element && event.target.closest('.b3-world')) {
@@ -343,6 +357,7 @@ export class BattleController {
     this.hoverGround = undefined
     this.updateHover()
     this.selected = this.targetId = null
+    this.reserveDrop = undefined
     this.drag = this.pointer = undefined
     this.hint = ''
     this.effects.clearAim()
@@ -370,6 +385,10 @@ export class BattleController {
     const { clientWidth: w, clientHeight: h } = host
     const occupied: PlateBox[] = []
     const view = host.getBoundingClientRect()
+    for (const hud of host.parentElement!.querySelectorAll<HTMLElement>('.b3-score, .b3-reserve-estimate, .b3-transfer, .b3-reports, .b3-hint')) {
+      const rect = hud.getBoundingClientRect()
+      if (rect.height) occupied.push({ x: rect.left - view.left - 4, y: rect.top - view.top - 4, width: rect.width + 8, height: rect.height + 8 })
+    }
     const placeLabel = (label: HTMLElement | undefined, at: Point) => {
       if (!label) return
       const screen = this.project(at)
@@ -443,7 +462,8 @@ export class BattleController {
     for (const plate of plates) {
       const { id, element, dx } = plate
       const { width, height, widthWithRecall, recallRise } = plate
-      const rowHeight = height + recallRise * 2 + (onApproach ? 2 : 6)
+      const caption = element.querySelector<HTMLElement>('.b3-rear-label')
+      const rowHeight = height + recallRise * 2 + (onApproach ? 2 : 6) + (caption?.offsetHeight ?? 0)
       const stepX = Math.sign(dx) * (widthWithRecall + 6)
       const fit = (offset: ScreenPoint): PlateBox => ({
         x: Math.max(6, Math.min(w - widthWithRecall - 6, plate.x - width * 0.48 + offset.x)),

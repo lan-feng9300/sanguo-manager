@@ -33,7 +33,7 @@ function Header({ name }: { name: string }) {
 export function FieldReview({ stats, enemyName }: { stats: BattleStats; enemyName: string }) {
   const [side, setSide] = useState<Side>('shu')
   const [lane, setLane] = useState<Lane | ''>('')
-  const names = { shu: '蜀军', wei: enemyName + '军' }
+  const names = { shu: '我军', wei: enemyName + '军' }
   const active = stats.units.filter((s) => s.deployed)
   const fielded = (team: Side) => active.filter((s) => s.side === team)
   const selected = fielded(side).filter((s) => !lane || s.lanes[lane])
@@ -53,7 +53,7 @@ export function FieldReview({ stats, enemyName }: { stats: BattleStats; enemyNam
         ' · ' + number(numbers.shieldSaved ?? 0) + ' 人').join('、')}</p>}
     {!!stats.rearOrders?.length && <details className="field-breakdown"><summary>后援调度记录</summary>
       <ol className="field-facts">{stats.rearOrders.map((e, i) => <li key={i}><time>{battleClock(e.time)}</time>
-        <span>{officers.get(e.unitId)} · {LANE_INFO[e.lane].label} · {e.action === 'assign' ? '受命支援' : e.action === 'arrive' ? '抵达接应' : e.action === 'effect' ? '首次有效支援' : '结束支援'}
+        <span>{officers.get(e.unitId)} · {LANE_INFO[e.lane].label} · {e.action === 'assign' ? (e.reason === 'automatic' ? '自动转援' : '受命支援') : e.action === 'arrive' ? '抵达接应' : e.action === 'effect' ? '首次有效支援' : '结束支援'}
           {officers.get(e.allyId)}{e.action === 'effect' && '，击中' + officers.get(e.targetId!) + '，杀伤 ' + number(e.damage ?? 0)}{e.reason === 'battle-end' ? '（裁决）' : ''}</span></li>)}</ol></details>}
     <div className="field-cover" aria-label="护弓搭档">
       <strong>护弓搭档</strong>

@@ -1,0 +1,85 @@
+.spoils-heading:has(.battle-films) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 20px;
+}
+.battle-films { grid-area: 1 / 2 / 3 / 3; justify-self: end; }
+.film-list { display: flex; align-items: center; gap: 10px; color: #eed6a6; font-size: 14px; }
+.film-list strong { font: 700 19px var(--kai); letter-spacing: 2px; color: #edcb88; }
+.film-list small, .clip-dialog small { color: #d2bd98; font-size: 12px; font-weight: 400; }
+.battle-films > div:first-child small, .film-open small, .film-lock small, .clip-dialog header small { display: block; margin-top: 3px; }
+.film-card {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #88683c;
+  border-radius: 4px;
+  background: linear-gradient(115deg, #413121, #201c16);
+  overflow: hidden;
+}
+.film-card button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+  text-align: left;
+  padding: 6px 11px;
+}
+.film-card button:hover, .film-card button:focus-visible, .clip-dialog button:hover { background: #70512f88; }
+.film-card button:focus-visible { outline: 2px solid #ffde98; outline-offset: -3px; }
+.film-card .film-open { display: flex; align-items: center; gap: 9px; flex: 1; font-size: 14px; }
+.film-open .camp-face, .clip-dialog .camp-face {
+  position: relative; flex: none; width: 42px; height: 46px; object-fit: cover; object-position: center 20%;
+  border: 1px solid #a78b54; border-radius: 3px; background-color: #262219;
+}
+.film-card .film-lock { border-left: 1px solid #6b5333; text-align: center; font-size: 20px; padding: 4px 8px; min-width: 56px; }
+.film-card [aria-pressed="true"], .film-card [aria-pressed="true"] small, .clip-dialog [aria-pressed="true"] { color: #ffcb59; }
+.career-films { border-top: 1px solid #806846; margin-top: 9px; padding-top: 9px; flex-direction: column; align-items: stretch; gap: 5px; }
+.career-films strong { margin-right: 12px; }
+.career-films .film-open { padding: 3px 8px; }
+.career-films .film-open > span:not(.camp-face) { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.career-films .camp-face { width: 32px; height: 35px; }
+.career-films .film-lock { display: flex; align-items: center; gap: 5px; min-width: 72px; }
+.clip-dialog {
+  background: #1c1913; color: #f4e4c8; border: 3px double #c39b5d; margin: auto; padding: 0;
+  width: min(1100px, 94vw, calc((100dvh - 164px) * 1.96)); max-height: 96dvh;
+  box-shadow: 0 20px 80px #000b; font-size: 15px;
+}
+.clip-dialog::backdrop { background: #080704dc; }
+.clip-dialog header, .clip-dialog footer { padding: 10px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.clip-dialog header { border-bottom: 1px solid #80653d; background: linear-gradient(90deg, #493420, #1e1911); }
+.clip-dialog header div { flex: 1; }
+.clip-dialog header strong { color: #ffdfa3; font: bold 23px var(--kai); }
+.clip-dialog button { color: #f4dba6; border: 1px solid #937443; padding: 7px 14px; border-radius: 3px; background: #382b1c; cursor: pointer; }
+.clip-dialog button:disabled { opacity: .6; cursor: default; }
+.clip-scene > small[role="status"] {
+  position: absolute; right: 14px; top: 12px; z-index: 1; max-width: 65%;
+  padding: 6px 12px; border: 1px solid #d9a85e; background: #25180df5; color: #ffda85;
+}
+.battle-films:has(> [role="status"]) { flex-wrap: wrap; justify-content: flex-end; }
+.battle-films > [role="status"] { flex-basis: 100%; text-align: right; color: #ffda85; }
+.clip-scene { aspect-ratio: 1.96; position: relative; overflow: hidden; isolation: isolate; background: #201b14; }
+.clip-scene canvas { position: absolute; inset: 0; z-index: -1; display: block; }
+.clip-scene time, .clip-scene p, .clip-banners span {
+  position: absolute; color: #fff0c6; background: #180f08dc; border: 1px solid #b39762;
+  padding: 5px 12px; border-radius: 3px; font-variant-numeric: tabular-nums;
+}
+.clip-scene time { top: 12px; left: 14px; font-size: 13px; }
+.clip-scene p {
+  margin: 0; bottom: 4%; left: 50%; transform: translateX(-50%); text-align: center;
+  padding: 9px 24px; font-size: 17px; background: #1d160eee; width: max-content; max-width: 95%;
+}
+.clip-scene p.clip-impact { color: #ffda85; border-color: #f4be58; box-shadow: 0 0 20px #1e150b66; }
+.clip-banners span { transform: translate(-50%, -50%); background: #163b32ef; font-weight: 700; padding: 4px 11px; }
+.clip-banners [data-side="wei"] { background: #63291fee; }
+.clip-banners span::after { content: ''; position: absolute; top: 100%; left: 50%; margin-left: -5px; border: 5px solid transparent; border-top-color: #dfbd74; }
+.clip-timeline { flex: 1; position: relative; }
+.clip-timeline progress { width: 100%; display: block; height: 9px; accent-color: #e4b564; }
+.clip-timeline i { position: absolute; top: -4px; width: 2px; height: 17px; background: #fff4ce; }
+.clip-dialog footer span { font-variant-numeric: tabular-nums; }
+@media (max-width: 1000px) {
+  .spoils-heading:has(.battle-films) { display: block; }
+  .battle-films { flex-wrap: wrap; margin-top: 8px; justify-self: start; }
+  .clip-scene p { font-size: 14px; padding: 5px; }
+}

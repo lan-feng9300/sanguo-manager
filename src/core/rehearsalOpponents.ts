@@ -28,5 +28,6 @@ export const DEFENDER_DOCTRINES = {
 }
 
 export function defenderDoctrine(name: string) {
+  if (['袁绍', '马腾', '公孙瓒'].includes(name)) return DEFENDER_DOCTRINES.曹操
   return DEFENDER_DOCTRINES[name as keyof typeof DEFENDER_DOCTRINES]
 }

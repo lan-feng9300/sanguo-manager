@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>群雄初起 · 军费试算台</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--gold:#eccc89;--line:#615039;--muted:#c6b699;--ok:#b3d4ad;--warn:#ffac89}
+body{margin:0;color:#fff3df;background:radial-gradient(ellipse at top,#44352766,transparent 75%),#151511;font:15px/1.55 system-ui,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1090px;margin:auto;padding:clamp(16px,4vw,46px) 20px} h1,h2,p{margin:0}h1,h2,.seal{font-family:Kaiti SC,STKaiti,KaiTi,serif}
+h1{font-size:40px;letter-spacing:3px;display:flex;align-items:center;gap:14px}h2{font-size:23px;letter-spacing:2px;color:var(--gold)}.seal{display:inline-block;font-size:15px;letter-spacing:1px;padding:4px 7px;border:1px solid #dbab71;background:#863b27;transform:rotate(-5deg);border-radius:4px}
+header,.row,.more,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header p,small,footer,.note{font-size:13px;color:var(--muted)}nav{justify-content:start;margin:21px 0 16px}
+button,input,select{font:inherit;border:1px solid #756146;border-radius:4px;background:#171711;color:#faedcf;padding:8px 11px;min-width:0}
+button,select,summary,input[type=range]{cursor:pointer}button{background:linear-gradient(#3b3226,#2b251d)}button:hover,button[aria-pressed=true]{color:#ffe8a8;border-color:#ecc06a;background:#513921}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #ffe29b;outline-offset:2px}
+.grid{display:grid;grid-template-columns:1.05fr 1fr;gap:18px}section{background:#241f19dd;border:1px solid var(--line);padding:clamp(15px,2.5vw,27px);box-shadow:inset 0 0 0 4px #332b2044;border-radius:4px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}label{display:block;font-size:13px;color:var(--muted)}
+label input,label select{display:block;margin-top:4px;width:100%;font-size:17px;color:#fff4db}
+input[type=range]{width:100%;padding:0;accent-color:var(--gold);margin:15px 0 2px}
+.line{border-top:1px solid var(--line);margin-top:19px;padding-top:17px}
+#n{width:110px;font-size:18px;text-align:right} .sizes{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0 15px}.sizes button{padding:5px 10px;font-size:13px}
+#verdict{margin:18px 0;padding:15px 18px;border-left:3px solid currentColor;background:#171811; color:var(--ok)}
+#verdict.bad{color:var(--warn);background:#2d1d15}#big{font-size:30px;font-weight:700;line-height:1.35;letter-spacing:1px}#hint{font-size:14px;margin-top:6px;color:#ecdfc7}
+.ledger{display:grid;grid-template-columns:1fr auto;margin:12px 0;line-height:2.05}dt{color:#dccaae}dd{text-align:right;margin:0;font-weight:600}dt.total,dt.total+dd{border-top:1px solid var(--line);padding-top:5px;margin-top:6px;color:var(--gold)}
+#suggest{width:100%;margin-top:8px;color:#24180b;background:linear-gradient(90deg,#d6b571,#ffe6ad);font-weight:bold}summary{color:var(--gold)}details{margin-top:15px}details p{margin-top:9px;line-height:1.8}footer{margin-top:16px}b{color:var(--gold)}.note{min-height:20px}
+@media(min-width:731px) and (max-height:840px){
+main{padding-block:15px}h1{font-size:32px}nav{margin:12px 0}section{padding:18px 22px}.fields{gap:10px;margin:10px 0}.line{margin-top:12px;padding-top:12px}
+#verdict{margin:10px 0;padding:12px 14px}.ledger{line-height:1.75;margin:8px 0}details{margin-top:9px}footer{margin-top:10px}
+}
+@media(max-width:730px){.grid{grid-template-columns:1fr}h1{font-size:32px}main{padding:16px 12px}nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:13px 0}button{font-size:13px}.sizes button{padding:5px 7px}#big{font-size:26px}}
+</style>
+<main>
+<header><div><h1>军费试算台<span class="seal">新野</span></h1><p>群雄初起　·　库银方案 v2</p></div><small>独立试算　／　不会读写游戏存档</small></header>
+<nav aria-label="预设战局">
+<button data-preset="0">首战招文聘</button><button data-preset="1">四城预留张辽</button><button data-preset="2">低银出征</button><button data-preset="3">孙权 · 四城出征</button>
+</nav>
+<div class="grid">
+<section>
+<div class="row"><h2>壹　战前筹备</h2><small>金额单位为银</small></div>
+<div class="fields">
+<label>主公<select id="lord"><option>刘备</option><option>曹操</option><option>孙权</option><option>袁绍</option><option>马腾</option><option>刘表</option><option>公孙瓒</option><option>孔融</option><option>孙坚</option></select></label>
+<label>已占城池<input id="cities" type="number" min="1" max="7"></label>
+<label>当前库银<input id="silver" type="number" min="0" max="999999"></label>
+<label>当前军粮<input id="grain" type="number" min="0" max="999999"></label>
+<label>当前声望<input id="fame" type="number" min="0" max="99999"></label>
+<label>若能生擒，预留给<select id="target"><option value="7">张辽 · 七星</option><option value="6">甘宁 · 六星</option><option value="5">文聘 · 五星</option><option value="0">不预留</option></select></label>
+</div>
+<p class="note" id="perk"></p>
+<div class="row line"><h2><label for="n" style="font:inherit;color:inherit">贰　出征人数</label></h2><input type="number" id="n" min="60" max="20000" value="4000"></div>
+<input type="range" aria-label="拖动调整出征人数" id="slider" min="60" max="20000" step="1">
+<div class="sizes"><button data-count="2000">2,000</button><button data-count="3540">3,540</button><button data-count="4000">4,000</button><button data-count="6000">6,000</button><button data-count="10000">10,000</button></div>
+<p class="note">只核对预算，未判断兵力是否足够或能否取胜。</p>
+</section>
+<section>
+<div class="row"><h2>叁　出征账单</h2><small id="territory"></small></div>
+<div id="verdict" aria-live="polite"><div id="big"></div><p id="hint"></p></div>
+<dl class="ledger">
+<dt>分段兵费</dt><dd id="raw"></dd>
+<dt>地方供给抵扣</dt><dd id="aid"></dd>
+<dt>实扣库银</dt><dd id="cost"></dd>
+<dt>军粮消耗</dt><dd id="food"></dd>
+<dt class="total">处置俘将时可用</dt><dd id="cash"></dd>
+<dt>预留安家费</dt><dd id="price"></dd>
+<dt>旬末营务缺口</dt><dd id="upkeep"></dd>
+<dt class="total">若改为休整一旬，库银剩余</dt><dd id="rest"></dd>
+</dl>
+<button id="suggest" hidden></button>
+<details><summary>查看抵扣和结算顺序</summary>
+<p class="note" id="rule"></p>
+<p class="note">先扣军费和粮，按现银招降，随后首克奖励到账，最后扣本旬营务。银不足可用 10 粮补 1 银的军费缺口，须耗尽现银。守城和演武免兵费。</p>
+</details>
+</section>
+</div>
+<footer>切换主公会保留手填的库银与声望，方便等条件对照。预设为预算示例，未模拟擒获、调兵、战损和其他俘将的处置。</footer>
+</main>
+<script>
+function quote(troops, cities, lord, attack=true) {
+  const tax = cities * (lord === '孙权' ? 23 : 20)
+  const upkeep = Math.max(0, 30-tax)
+  const raw = attack ? Math.round((Math.max(0, Math.min(4000,troops)-2000)*5 + Math.max(0,troops-4000)*8)/100) : 0
+  const aid = Math.min(Math.floor(raw/2), Math.max(0,tax-30))
+  const cost = raw-aid
+  const grain = Math.ceil(troops * (lord === '刘表' ? 85 : 100)/2000)
+  return { tax, upkeep, raw, aid, cost, grain }
+}
+const $=id=>document.getElementById(id), put=(id,value)=>$(id).textContent=value
+const fmt=n=>n.toLocaleString('zh-CN')
+const keys=['lord','cities','silver','grain','fame','target','n']
+const presets=[['刘备',1,2000,3000,15,5,3540],['刘备',4,2550,3000,100,7,4000],['袁绍',1,20,500,0,0,3540],['孙权',4,2650,3000,100,7,6000]]
+const presetButtons=document.querySelectorAll('[data-preset]')
+function selectPreset(idx){
+  keys.forEach((k,i)=>$(k).value=presets[idx][i])
+  render(idx)
+}
+function render(idx=-1){
+  presetButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===idx)))
+  const [lord,cities,silver,grain,fame,stars,n]=keys.map(k=>$(k).tagName==='INPUT'?Math.max(+$(k).min,Math.min(+$(k).max,Math.floor(+$(k).value))):$(k).value)
+  $('slider').value=n
+  const q=quote(n,cities,lord)
+  const base={0:0,5:500,6:1200,7:2500}[stars]
+  const price=Math.ceil(base*(lord==='曹操'?85:100)/100)
+  const needCities={0:0,5:1,6:2,7:4}[stars], needFame={0:0,5:0,6:40,7:100}[stars]*(lord==='刘备'?0.8:1)
+  const cash=Math.max(0,silver-q.cost), extra=10*Math.max(0,q.cost-silver), used=q.grain+extra
+  const gaps=[]
+  if(cities<needCities)gaps.push('还需 '+(needCities-cities)+' 城')
+  if(fame<needFame)gaps.push('还需 '+(needFame-fame)+' 声望')
+  const money=cash-price
+  const canGo=used<=grain
+  const title=!canGo?'军粮还差 '+fmt(used-grain)+' 石':money<0?'安家费还差 '+fmt(-money)+' 银':gaps.length?'招降条件未齐':(price?'预留后余 ':'出征后余 ')+fmt(money)+' 银'
+  $('verdict').classList.toggle('bad',!canGo||money<0||gaps.length>0)
+  put('big',title)
+  if(extra)gaps.push('用尽现银后需另付 '+fmt(extra)+' 粮')
+  if(money<0 && silver<price)gaps.push('即使免军费，库银仍差 '+fmt(price-silver)+' 银')
+  if(!gaps.length)gaps.push(price?'按出发前城数与声望核对，未计本战首克奖励。':'战败也支付本次军费。')
+  put('hint',gaps.join(' · '))
+  put('territory',cities+' 城供给 '+q.tax+' 银')
+  put('raw',fmt(q.raw)+' 银')
+  put('aid','−'+q.aid+' 银')
+  put('cost',fmt(Math.min(q.cost,silver))+' 银')
+  put('food',fmt(q.grain)+(extra?' + '+fmt(extra):'')+' 石')
+  put('cash',canGo?fmt(cash)+' 银':'无法出征')
+  put('price',price?fmt(price)+' 银':'无')
+  put('upkeep',q.upkeep+' 银')
+  put('rest',fmt(Math.max(0,silver-q.upkeep))+' 银')
+  put('perk',({刘备:'仁德 · 招降声望门槛降低 20%',曹操:'唯才是举 · 安家费降低 15%',孙权:'江东基业 · 每城供给由 20 增至 23 银',刘表:'荆州富庶 · 出征军粮降低 15%',孙坚:'江东猛虎 · 首克银两多 20%，招降后到账'})[lord]||'该主公的特性不改变本场报价。')
+  put('rule','城池供给 '+q.tax+' 银，先付营务 30 银。结余 '+Math.max(0,q.tax-30)+' 银最多抵兵费的一半，未用部分不入库。前 2,000 人免费，之后每百人 5 银，超出 4,000 人的部分每百人 8 银。')
+  let lo=59,hi=n
+  while(lo<hi){
+    const mid=Math.ceil((lo+hi)/2), test=quote(mid,cities,lord)
+    if(Math.max(0,silver-test.cost)>=price && test.grain+10*Math.max(0,test.cost-silver)<=grain)lo=mid
+    else hi=mid-1
+  }
+  const suggestion=$('suggest')
+  suggestion.hidden=lo<60||lo>=n
+  suggestion.textContent='按预算减至 '+fmt(lo)+' 人'
+  suggestion.onclick=()=>{$('n').value=lo;render()}
+}
+for(const k of keys){
+  $(k).oninput=()=>render()
+  if($(k).tagName==='INPUT')$(k).onchange=()=>{$(k).value=Math.max(+$(k).min,Math.min(+$(k).max,Math.floor(+$(k).value)));render()}
+}
+$('slider').oninput=()=>{$('n').value=$('slider').value;render()}
+document.querySelectorAll('[data-count]').forEach(b=>b.onclick=()=>{$('n').value=b.dataset.count;render()})
+presetButtons.forEach((b,i)=>b.onclick=()=>selectPreset(i))
+selectPreset(1)
+</script>
+</html>

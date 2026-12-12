@@ -37,9 +37,41 @@ function to(battle: ThreeLaneBattle, seconds: number) {
 }
 
 describe('正常入口的会战状态', () => {
+  it.each(['shu', 'wei'] as const)('%s 并排同速按固定优先级恢复纵队，调换更新顺序也不互卡', (side) => {
+    for (const ids of [['a', 'b'], ['b', 'a']]) {
+      const officers = ids.map(id => officer(id, side, 0, { openingOrder: 'push' }))
+      const battle = new ThreeLaneBattle(7, { starters: ids, reserves: [], rules: 'manager' }, {}, { ...setup, officers })
+      const sign = side === 'shu' ? 1 : -1
+      for (const unit of battle.squads) Object.assign(unit, { x: 0, z: 0, offset: 0, lane: 'mid' })
+      to(battle, 0.5)
+      expect(battle.unit('a')!.x * sign).toBeGreaterThan(0)
+      expect(battle.unit('b')!.x).toBe(0)
+      to(battle, 3)
+      expect(battle.unit('b')!.x * sign).toBeGreaterThan(0)
+      expect((battle.unit('a')!.x - battle.unit('b')!.x) * sign).toBeGreaterThanOrEqual(1.85 - 1e-8)
+    }
+  })
+
+  it('宛城无人干预时，右翼接战结束后两队继续行进，实体抵门才夺旗', () => {
+    const campaign = new Campaign(207, true)
+    const battle = campaign.startThreeLane({ ...completeCamp(campaign.formation)!, rules: 'manager' })!
+    to(battle, 22)
+    const [lead, follow] = ['zhang-liao', 'xu-chu'].map(id => battle.unit(id)!)
+    expect(lead.x).toBe(follow.x)
+    const origin = lead.x
+    to(battle, 24)
+    expect(follow.x).toBeLessThan(origin)
+    expect(lead.x).toBeLessThan(follow.x)
+    expect(battle.decision).toBeUndefined()
+    to(battle, 38)
+    expect(battle.decision?.objective).toMatchObject({ kind: 'flag', lane: 'bot' })
+    expect(battle.decision?.objective?.gates).toContainEqual(expect.objectContaining({ lane: 'bot', side: 'wei', distance: 0 }))
+  })
+
   it('宛城换魏延为陈到后承伤增、破阵减，右翼原有风险不变，99 与实际到门同时记入复盘', () => {
     function play(replace: boolean) {
       const campaign = new Campaign(207, true)
+      campaign.formation.relief = { seat: 0, lane: 'bot' }
       if (replace) campaign.formation.starters[1] = 'chen-dao'
       const plan = campaign.planThreeLane({ ...completeCamp(campaign.formation)!, rules: 'manager' })!
       const battle = new ThreeLaneBattle(EXPEDITION_SEED, plan.formation, plan.stamina, plan.setup)
@@ -54,7 +86,7 @@ describe('正常入口的会战状态', () => {
     }
     const base = play(false), changed = play(true)
     expect(base.scout).toEqual(changed.scout)
-    expect([base.actual.wins, changed.actual.wins]).toEqual([12, 0])
+    expect([base.actual.wins, changed.actual.wins]).toEqual([11, 0])
     expect(changed.opening[0].defense).toBeGreaterThan(base.opening[0].defense)
     expect(changed.opening[0].breach).toBeLessThan(base.opening[0].breach)
     expect(changed.opening[2]).toEqual(base.opening[2])
@@ -62,14 +94,16 @@ describe('正常入口的会战状态', () => {
     expect(changed.rightRout).toEqual(base.rightRout)
     expect(changed.race).toEqual(expect.arrayContaining([
       expect.objectContaining({ lane: 'top', side: 'shu', blocker: '曹仁' }),
-      expect.objectContaining({ lane: 'bot', side: 'wei', lead: '张辽' }),
+      expect.objectContaining({ lane: 'bot', side: 'wei', lead: '许褚', blocker: '赵云' }),
     ]))
     expect(base.report.objective?.lane).toBe('top')
     expect(changed.report.objective?.lane).toBe('bot')
-    expect(changed.report.objective?.lanes[0].progress).toBe(99)
+    expect(base.report.objective?.lanes[2].progress).toBe(-99)
+    expect(base.report.objective?.gates?.find(({ lane }) => lane === 'bot')?.distance).toBeGreaterThan(0)
+    expect(base.report.objective?.gates?.find(({ lane }) => lane === 'top')?.distance).toBe(0)
     const gates = changed.report.objective?.gates
     expect(gates?.find(({ lane }) => lane === 'top')?.distance).toBeGreaterThan(0)
-    expect(gates?.find(({ lane }) => lane === 'bot')).toMatchObject({ lead: '张辽', distance: 0 })
+    expect(gates?.find(({ lane }) => lane === 'bot')).toMatchObject({ lead: '许褚', distance: 0 })
   })
 
   it('后营预报使用实际出阵步数，左右翼地形不同', () => {

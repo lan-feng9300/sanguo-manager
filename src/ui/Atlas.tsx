@@ -3,6 +3,8 @@ import { atlas, palette } from '../render/atlas'
 import { factions, threshold, type City, type Faction } from '../core/model'
 import type { Campaign } from '../core/campaign'
 import { Icon, Emblem, Stars } from './Art'
+import { firstWin, TERRITORIES, VISITS } from '../core/dynasty'
+import { CampFace, CampName } from './CampFace'
 import { Surface } from './Surface'
 export function MapPanel({
   g,
@@ -41,7 +43,7 @@ export function MapPanel({
               key={v.id}
               aria-label={'察看' + v.name}
               aria-pressed={v.id === city.id}
-              title={v.name + ' · ' + factions[v.owner]}
+              title={v.name + ' · ' + g.factionName(v.owner)}
               className="city-hit"
               data-city={v.id}
               data-owner={v.owner}
@@ -88,7 +90,7 @@ export function MapPanel({
         {(Object.keys(factions) as Faction[]).map((f) => (
           <span key={f}>
             <i style={{ background: palette[f] }} />
-            {f === 'local' ? '群雄' : factions[f].slice(0, 2)}
+            {f === 'local' ? '群雄' : g.factionName(f).slice(0, -1)}
           </span>
         ))}
         <small>疆域 · 八城</small>
@@ -107,6 +109,8 @@ export function Intel({
   start: () => void
   manage: () => void
 }) {
+  const claimed = g.dynasty?.conquered.includes(c.id)
+  const reward = g.dynasty && TERRITORIES[c.id] && c.owner !== 'shu' && !claimed ? firstWin(c.id, g.dynasty.lord) : undefined
   const own = c.owner === 'shu',
     besieged = g.isBesieged(c),
     source = g.source(c),
@@ -125,7 +129,7 @@ export function Intel({
         <div className="city-title">
           <small>
             <i style={{ background: palette[c.owner] }} />
-            {factions[c.owner]}
+            {g.factionName(c.owner)}
           </small>
           <h3>{c.name}</h3>
         </div>
@@ -150,13 +154,17 @@ export function Intel({
         </p>
         <p>
           <Icon name="bolt" size={15} />
-          {h.name}
+          {reward ? <span className="first-conquest"><b>首克 · {VISITS[reward.tier].label}令 ×{reward.count} · 声望 +{reward.fame}</b>
+            <span>银 +{reward.silver} · 粮 +{reward.grain} · 兵 +{reward.troops}</span></span>
+            : claimed ? <span className="first-conquest"><b>首克奖励已领取</b>
+              {g.dynasty?.conquered.at(-1) === c.id && <span>{g.dynasty.lastReward}</span>}</span>
+            : g.dynasty ? <span>{h.name} · 能力 {h.rating.toFixed(1)} / 潜力 {h.cap}</span> : <>{h.name}
           {h.rating >= 92 ? '已臻巅峰' : '距破境'}{' '}
           <b>
             {h.rating >= 92
               ? '七星'
               : (threshold(h.rating) - h.rating).toFixed(1) + ' 评级'}
-          </b>
+          </b></>}
         </p>
         <button
           className="gold wide"
@@ -176,9 +184,11 @@ export function Intel({
 export function RosterStrip({
   g,
   manage,
+  inspect,
 }: {
   g: Campaign
   manage: () => void
+  inspect: (id: string) => void
 }) {
   return (
     <section className="roster-strip">
@@ -192,18 +202,12 @@ export function RosterStrip({
       </div>
       <div className="hero-grid">
         {g.formation.starters.flatMap((id) => id ? g.campOfficer(id) ?? [] : []).slice(0, 3).map((h) => (
-          <button className="hero-card" key={h.id} onClick={manage}>
-            <Emblem h={h} />
+          <button className="hero-card" key={h.id} onClick={() => inspect(h.id)}>
+            {g.dynasty ? <CampFace officer={h} /> : <Emblem h={h} />}
             <div>
               <Stars h={h} />
-              <h3>{h.name}</h3>
-              <small>
-                {h.skill
-                  ? { lance: '龙胆银枪', roar: '燕人雄威', fire: '卧龙军师' }[
-                      h.skill
-                    ]
-                  : '轮换将领'}
-              </small>
+              <h3><CampName officer={h} /></h3>
+              <small>{g.fieldSpecialty(h)}</small>
             </div>
             <div className="fitness">
               <small>体能</small>

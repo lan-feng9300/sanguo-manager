@@ -1,0 +1,298 @@
+.founding {
+  min-height: 100dvh;
+  color: #f6e6ca;
+  background:
+    linear-gradient(95deg, #10120ff5, #15191099 45%, #27150833 78%, #16160ec9),
+    linear-gradient(180deg, #19191430, #151712bd 50%, #12140fff 96%),
+    url('/art/fortress.jpg') center 27% / cover;
+}
+.founding main {
+  max-width: 1380px;
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  gap: clamp(15px, 3vh, 32px);
+  padding-block: clamp(16px, 3vh, 40px);
+}
+.founding-title, .founding-title nav, .founding-grid h2, .founding-orders, .founding-supplies,
+.founding-supplies > *, .dynasty-dialog footer { display: flex; align-items: center; }
+.founding-title { justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.founding-title .chapter { color: #ebce94; letter-spacing: 4px; }
+.founding-title h1 {
+  font: 800 clamp(48px, 5.4vw, 80px)/1.1 var(--kai);
+  margin-top: 7px;
+  color: #ffebbd;
+  letter-spacing: .14em;
+  text-shadow: 0 4px 18px #120e07;
+}
+.founding-title h1 span {
+  display: inline-block;
+  vertical-align: middle;
+  writing-mode: vertical-rl;
+  font: bold .28em/1 var(--kai);
+  padding: .3em .17em;
+  letter-spacing: .08em;
+  border: 3px double #ffc49d;
+  border-radius: 3px;
+  background: #a93321;
+  color: #ffddba;
+  transform: rotate(5deg) translateY(-6%);
+}
+.founding-title nav { gap: 10px; flex-wrap: wrap; }
+.founding-title nav .sub {
+  color: #ffe7bb;
+  border-color: #bd9865;
+  background: #201910e6;
+  text-decoration: none;
+}
+.founding-title a:hover { border-color: #ffdc92; }
+.founding-grid {
+  display: grid;
+  grid-template-columns: minmax(298px, 1fr) minmax(0, 2.3fr);
+  gap: clamp(18px, 3vw, 46px);
+}
+.founding-grid section { display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+.founding-grid h2 {
+  margin-bottom: 14px;
+  gap: 10px;
+  font-size: 24px;
+  letter-spacing: 2px;
+  line-height: 1.25;
+  text-shadow: 0 2px 5px #140e06;
+}
+.founding-grid h2 span {
+  font-size: 17px;
+  font-weight: 500;
+  padding: 3px 5px;
+  color: #f9d694;
+  border: 1px solid #bd995f;
+  background: #261e17c4;
+}
+.founding-grid h2 small {
+  flex: 1;
+  font: 400 12px/1.4 -apple-system, 'PingFang SC', sans-serif;
+  color: #ecdbbf;
+  letter-spacing: .5px;
+  text-align: right;
+}
+.lord-options, .legend-options { display: grid; gap: 7px; }
+.founding-grid .founding-lords { grid-template-rows: auto 1fr auto; }
+.lord-options { grid-template-columns: repeat(3, minmax(0,1fr)); grid-template-rows: repeat(3, 1fr); }
+.lord-profile {
+  margin-top: 10px;
+  padding: 11px 14px;
+  background: linear-gradient(110deg,#352b1cde,#1b1916ed);
+  border: 1px solid #806540;
+  box-shadow: inset 3px 0 #bc8e4a;
+}
+.lord-profile h3 { display: flex; gap: 12px; align-items: center; font: bold 22px/1.2 var(--kai); color: #fff0cc; }
+.lord-profile h3 span { font-size: 16px; color: #efc077; letter-spacing: 2px; }
+.lord-profile p { margin-top: 6px; color: #f3e4c8; font-size: 13px; line-height: 1.4; }
+.lord-profile b { font-size: 12px; color: #d4b580; font-weight: 500; margin-right: 12px; }
+.lord-options button, .legend-options button {
+  position: relative;
+  border: 1px solid #837052;
+  background: linear-gradient(120deg, #2f2b21fa, #151912f7);
+  border-radius: 3px;
+  box-shadow: 0 5px 15px #130f0a66;
+  min-width: 0;
+  padding: 0;
+}
+.lord-options button {
+  text-align: center;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  line-height: 1.3;
+  padding: 10px 3px;
+}
+.lord-options button > span {
+  position: absolute;
+  top: 0;
+  left: 5px;
+  font: 700 12px var(--kai);
+  width: 18px;
+  padding: 3px 0 7px;
+  text-align: center;
+  color: #edd5a8;
+  background: linear-gradient(90deg,#283633,#456157 50%,#273733);
+  clip-path: polygon(0 0,100% 0,100% 100%,50% 84%,0 100%);
+  border-top: 2px solid #cbad72;
+}
+.lord-options button strong { font: bold 21px/1.1 var(--kai); letter-spacing: 1px; }
+.lord-options button[data-lord="公孙瓒"] strong { font-size: 18px; padding-left: 9px; }
+.lord-options button small { font-size: 12px; letter-spacing: 1px; color: #d7c9b1; }
+.lord-options button[aria-pressed=true] {
+  color: #ffe6b6;
+  background: linear-gradient(95deg, #603220, #42331f 75%, #694422);
+}
+.lord-options button[aria-pressed=true] > span { background: linear-gradient(90deg,#772718,#bb4930 50%,#772718); }
+.lord-options button[aria-pressed=true]::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: #f7dc96;
+  transform: rotate(45deg);
+  position: absolute;
+  right: 7px;
+  top: 7px;
+}
+.legend-options { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(9px, 1.4vw, 20px); }
+.legend-options button { overflow: hidden; isolation: isolate; }
+.lord-options button:hover, .legend-options button:hover { border-color: #ebc584; }
+.lord-options button[aria-pressed=true], .legend-options button[aria-pressed=true] {
+  border-color: #f7d387;
+  box-shadow: 0 0 0 1px #bc8c4b, 0 7px 20px #09060277;
+}
+.legend-options button[aria-pressed=true]::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 1px solid #eacc8288;
+  pointer-events: none;
+}
+.talent-card {
+  display: grid;
+  grid-template-rows: minmax(clamp(205px, 30vh, 352px), 1fr) auto auto;
+  text-align: center;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  background: #171914;
+  color: #ffe9bf;
+}
+.talent-card .camp-face { width: 100%; height: 100%; min-height: 0; position: absolute; inset: 0; grid-row: 1 / 3; }
+.talent-card .camp-face:has(img[src*="huang-zhong"]) {
+  background: linear-gradient(45deg,#354035b8,#b2915661), url('/art/fortress.jpg') center / cover;
+}
+.talent-card .camp-face img[src*="huang-zhong"] { transform: scale(1.72); transform-origin: 50% 2%; object-position: center top; }
+.talent-card .camp-face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #131510 0%, #171914bf 23%, transparent 54%), linear-gradient(90deg,#18170955,transparent 30%,transparent 80%,#18170944);
+}
+.talent-card .talent-tag {
+  position: absolute;
+  right: 14px;
+  top: 0;
+  padding: 12px 6px 18px;
+  z-index: 1;
+  background: linear-gradient(90deg,#872e20,#b5432b 50%,#872e20);
+  border-inline: 1px solid #dfa15c;
+  clip-path: polygon(0 0,100% 0,100% 100%,50% 89%,0 100%);
+  writing-mode: vertical-rl;
+  letter-spacing: 4px;
+  font: 700 17px var(--kai);
+  color: #fff1cb;
+}
+.talent-bio { grid-row: 2; margin-top: -32px; padding: 4px 5px 11px; z-index: 1; text-shadow: 0 1px 4px #100d08; }
+.talent-bio .stars { color: #f4c966; font-size: clamp(12px, 1.22vw, 18px); letter-spacing: 2px; text-shadow: 0 1px 4px #130f09; }
+.talent-card[data-quality="5"] .stars { color: #bcd8bd; }
+.talent-card[data-quality="6"] .stars { color: #e3c6ff; }
+.talent-bio strong { display: block; margin: 5px 0 2px; font: bold clamp(28px, 2.4vw, 38px)/1.15 var(--kai); letter-spacing: 3px; }
+.talent-bio .camp-virtual { font-size: inherit; }
+.talent-bio .camp-virtual > span { font-size: 14px; letter-spacing: .5px; }
+.talent-bio > span:not(.stars) { color: #f1ddbd; }
+.talent-bio small { display: block; margin-top: 3px; color: #cdb996; }
+.talent-values {
+  grid-row: 3;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  background: linear-gradient(#312b20,#212018);
+  border-top: 1px solid #695337;
+  padding: 12px 6px 16px;
+  color: #c7b69b;
+  font-size: 13px;
+}
+.talent-values span + span { border-left: 1px solid #6a593c; }
+.talent-values b { margin-left: 3px; color: #fff0cb; font: 700 24px/1 Georgia, serif; }
+.talent-values span + span b { color: #efc374; }
+.founding-orders {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 20px;
+  border-block: 1px solid #846a44;
+  background: linear-gradient(90deg,#342d1d99,#211f16de);
+  padding: 16px 20px;
+}
+.founding-supplies { gap: 8px clamp(14px, 2vw, 26px); flex-wrap: wrap; color: #d1c2a6; font-size: 13px; }
+.founding-supplies > * { gap: 7px; }
+.founding-supplies h3 { color: #f9db9b; font-size: 21px; }
+.founding-supplies svg { color: #ceac68; }
+.founding-supplies b { color: #f6e6c8; }
+.founding-orders p { font-size: 13px; color: #d6c9af; }
+.founding-orders p b { color: #f6d290; }
+.founding-orders .gold {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-height: 52px;
+  min-width: clamp(162px, 17vw, 248px);
+  font: 700 21px var(--kai);
+  letter-spacing: 2px;
+  background: linear-gradient(120deg,#f6df9e,#d9ac5d);
+  box-shadow: inset 0 0 0 3px #94632977, 0 7px 21px #130d0699;
+}
+.founding-note { justify-self: center; color: #c1b69e; font-size: 12px; }
+.dynasty-dialog {
+  width: min(92vw, 470px);
+  padding: clamp(18px, 3vw, 32px);
+  color: #efdec0;
+  background: linear-gradient(130deg,#302a20,#1c1d16);
+  border: 1px solid #bf995c;
+  box-shadow: inset 0 0 0 4px #6f583235, 0 12px 42px #000a;
+}
+.dynasty-dialog::backdrop { background: #080903bc; }
+.dynasty-dialog h2 { color: #f9d89f; font-size: 25px; }
+.dynasty-dialog p { margin-top: 12px; line-height: 1.75; color: #d9c9ae; }
+.dynasty-dialog b { color: #ffdf98; }
+.dynasty-dialog footer { justify-content: flex-end; gap: 12px; margin-top: 22px; }
+@media (min-width: 881px) and (max-height: 780px) {
+  .founding main { gap: 12px; padding-block: 14px; }
+  .founding-title h1 { font-size: 50px; margin-top: 4px; }
+  .founding-grid h2 { margin-bottom: 10px; font-size: 21px; }
+  .talent-card { grid-template-rows: minmax(188px, 1fr) auto auto; }
+  .lord-options button { padding-block: 8px; }
+  .founding-orders { padding-block: 10px; }
+}
+@media (max-width: 880px) {
+  .founding-grid { grid-template-columns: 1fr; gap: 18px; }
+  .lord-options button { padding: 8px; gap: 4px 8px; }
+  .lord-options button > span { width: 18px; font-size: 12px; }
+  .lord-options button strong { font-size: 18px; }
+  .lord-options button small { font-size: 11px; }
+  .founding-grid h2 { margin-bottom: 10px; font-size: 21px; }
+  .talent-card { grid-template-rows: minmax(29vw, 1fr) auto auto; }
+  .founding-orders { padding: 12px; }
+}
+@media (max-width: 620px) {
+  .founding main { padding: 14px 12px; gap: 14px; }
+  .founding-title { gap: 10px; }
+  .founding-title h1 { font-size: 39px; }
+  .founding-title .chapter { font-size: 10px; letter-spacing: 2px; }
+  .founding-title nav { gap: 6px; }
+  .founding-title nav .sub { font-size: 12px; min-height: 32px; padding: 5px 8px; gap: 4px; }
+  .lord-options button[data-lord="公孙瓒"] strong { padding-left: 0; }
+  .lord-options button { grid-template-columns: 1fr; gap: 3px; padding: 7px 9px; }
+  .lord-options button > span { display: none; }
+  .lord-options button[aria-pressed=true]::after { right: 10px; top: 11px; }
+  .founding-grid h2 { font-size: 19px; }
+  .legend-options { gap: 6px; }
+  .talent-card { grid-template-rows: minmax(33vw, 1fr) auto auto; }
+  .talent-bio { margin-top: -22px; padding-inline: 2px; padding-bottom: 6px; }
+  .talent-bio .stars { font-size: 11px; letter-spacing: 0; }
+  .talent-bio strong { font-size: 23px; }
+  .talent-bio > span:not(.stars), .talent-bio small { font-size: 11px; }
+  .talent-values { padding: 7px 3px 10px; font-size: 11px; }
+  .talent-values b { display: block; font-size: 19px; margin: 1px 0 0; }
+  .talent-card .talent-tag { right: 5px; font-size: 12px; padding: 9px 3px; }
+  .legend-options button[aria-pressed=true]::after { inset: 2px; }
+  .founding-orders { grid-template-columns: 1fr; gap: 10px; }
+  .founding-orders .gold { grid-row: auto; grid-column: 1; min-height: 46px; }
+  .founding-supplies { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+  .founding-supplies h3 { font-size: 18px; grid-column: 1/-1; }
+  .founding-note { font-size: 11px; }
+}

@@ -1111,3 +1111,15 @@ main.spoils {
     transition-duration: 0s !important;
   }
 }
+.prisoner-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px 12px;
+  margin-top: 6px;
+  padding: 7px;
+  background: #211708cf;
+  font-size: 14px;
+}
+.prisoner-stats span { white-space: nowrap; }
+.prisoner-stats b { color: #ffdb87; }
+@media (max-width: 860px) { .prisoner-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

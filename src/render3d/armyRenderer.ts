@@ -3,7 +3,7 @@ import { THREE_LANE_RULES, holdsLine, isCavalry, officerTier, type Arm, type Bat
 import { Stage, type Banner } from './stage'
 import { groundHeight } from './terrain'
 import type { ArmyAssets } from './unitAssets'
-import { MAX_RANK_SIZE, SOLDIER_SCALE, formationRanks, visibleRankSize } from './formationRanks'
+import { MAX_FRONT_SIZE, SOLDIER_SCALE, formationRanks, visibleRankSize } from './formationRanks'
 import type { FieldMark } from './fieldTactics'
 
 const ORDER_COLORS = { push: 0xd5b67c, attack: 0xee4e2f }
@@ -74,6 +74,8 @@ class SoldierBatch {
 
 type Formation = {
   banner: Banner
+  slots: ReturnType<typeof formationRanks>
+  campSpread: number
   center: T.Vector3
   shown: boolean
   facing: number
@@ -107,7 +109,7 @@ export class ArmyRenderer {
   private readonly guardShields: T.InstancedMesh<T.PlaneGeometry, T.MeshBasicMaterial>
   private readonly capacity: number
 
-  constructor(private stage: Stage, game: ThreeLaneBattle, private assets: ArmyAssets) {
+  constructor(private stage: Pick<Stage, 'scene' | 'camera' | 'banner'>, game: ThreeLaneBattle, private assets: Pick<ArmyAssets, 'sprite'>) {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 64
     const c = canvas.getContext('2d')!
@@ -117,7 +119,8 @@ export class ArmyRenderer {
     opacity.addColorStop(1, '#1b191500')
     c.fillStyle = opacity
     c.fillRect(0, 0, 64, 64)
-    this.capacity = MAX_RANK_SIZE * game.squads.length
+    const ranks = game.squads.map(s => formationRanks(s.arm, s.maxTroops))
+    this.capacity = ranks.reduce((sum, slots) => sum + slots.length, 0)
     this.shadow = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
       new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), transparent: true, depthWrite: false, opacity: 0.78 }), this.capacity)
     this.shadow.count = 0
@@ -125,7 +128,7 @@ export class ArmyRenderer {
     this.shadow.instanceMatrix.setUsage(T.DynamicDrawUsage)
     this.guardShields = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({
       map: shieldGlint(), transparent: true, depthWrite: false, toneMapped: false,
-    }), game.squads.length * 6)
+    }), game.squads.length * MAX_FRONT_SIZE)
     this.guardShields.count = 0
     this.guardShields.frustumCulled = false
     this.guardShields.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -138,7 +141,9 @@ export class ArmyRenderer {
       const banner = stage.banner(s.side, height, height * 0.4, height * 0.5, i * 1.66, core ? surname : undefined)
       banner.root.visible = false
       const formation: Formation = {
-        banner, center: new T.Vector3(), shown: false, facing: s.side === 'shu' ? 0 : Math.PI,
+        banner, slots: ranks[i], center: new T.Vector3(), shown: false, facing: s.side === 'shu' ? 0 : Math.PI,
+        // Leave space between the three adjacent berths at 0.61 camp scale.
+        campSpread: Math.min(1, 1.6 / Math.max(...ranks[i].map(slot => slot.z))),
         strike: 0, recoil: 0, disorder: 0, hitDirection: s.heading, orderPulse: 0, showOrder: false, firstInstance: 0, count: 0,
       }
       if (s.side === 'shu') {
@@ -217,10 +222,10 @@ export class ArmyRenderer {
 
   private draw(s: Squad, x: number, z: number, time: number, scale: number, formation?: Formation) {
     const cavalry = isCavalry(s.arm)
-    const base = formationRanks(s.arm)
-    const count = visibleRankSize(s.arm, s.troops, s.maxTroops)
-    const batch = this.batch(s.arm, s.side)
     const span = this.formations.get(s.id)!
+    const base = span.slots
+    const count = visibleRankSize(s.arm, s.troops, s.maxTroops, base)
+    const batch = this.batch(s.arm, s.side)
     span.firstInstance = batch.used
     span.count = count
     span.batch = batch
@@ -229,6 +234,7 @@ export class ArmyRenderer {
     const forwardZ = formation ? Math.sin(formation.facing) : 0
     const walking = !!formation && s.moving
     const galloping = formation?.markState === 'rider'
+    const spreadScale = !formation ? span.campSpread : galloping ? 0.73 : 1
     const disorder = formation?.disorder ?? 0
     const striking = !!formation && s.fighting && s.arm !== 'archer'
     const turned = (s.state === 'flanking' || s.state === 'raiding' || s.flank || s.state === 'routed' || s.fighting) && forwardX * sign < -0.24
@@ -247,7 +253,7 @@ export class ArmyRenderer {
       const press = attack && formation?.showOrder ? rank * (0.21 + 0.26 * formation.orderPulse) : 0
       const depth = ox * (galloping ? 1.34 : 1) + drift + strike + thrust + press + disorder * Math.sin(i * 14.67) * 0.63
       const slip = striking ? rank * Math.sin(phase * 0.68 + ox * 2.2) * 0.19 : 0
-      const spread = (oz * (galloping ? 0.73 : 1) + slip + disorder * Math.sin(i * 4.7) * 0.55) * sign
+      const spread = (oz * spreadScale + slip + disorder * Math.sin(i * 4.7) * 0.55) * sign
       const px = x + scale * (depth * forwardX - spread * forwardZ + (formation?.hitDirection.x ?? 0) * hit * 0.24)
       const pz = z + scale * (depth * forwardZ + spread * forwardX + (formation?.hitDirection.z ?? 0) * hit * 0.24)
       const lift = walking ? Math.max(0, Math.sin(phase)) * (galloping ? 0.27 : cavalry ? 0.14 : 0.081) : 0.012 + Math.max(thrust, 0) * 0.19

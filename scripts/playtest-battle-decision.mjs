@@ -68,6 +68,7 @@ async function play(scenario) {
   try {
     await page.goto(new URL(scenario === 'loss' ? '/?playtest=1' : '/?show=battle3d&playtest=1', server).href)
     if (scenario === 'loss') {
+      await page.getByRole('button', { name: '原版战役', exact: true }).click()
       await page.getByRole('button', { name: '察看宛城' }).click()
       await page.getByRole('button', { name: '进入中军大帐' }).click()
       await page.getByRole('button', { name: '出征宛城' }).click()
@@ -119,7 +120,7 @@ async function play(scenario) {
     assert.equal(decision.reason, scenario === 'timeout' ? 'time' : 'pursuit')
     assert.equal(await explanation.locator('li').count(), decision.turns.length)
     assert.ok(decision.turns.length > 0 && decision.turns.length <= 2)
-    assert.equal(await explanation.locator('.battle-cause').innerText(), decision.summary)
+    assert.equal(await explanation.locator('.battle-cause').innerText(), (decision.objective ? '决胜 · ' : '') + decision.summary)
     if (scenario === 'loss') {
       assert.equal(decision.time, 50)
       assert.deepEqual(decision.turns.map((t) => t.kind), ['rout', 'relief-expired'])
@@ -130,6 +131,7 @@ async function play(scenario) {
       assert.match(await explanation.innerText(), /被俘计零/)
     } else assert.match(await explanation.locator('.battle-spoils').innerText(), /火墙封门生擒/)
     const resultText = await explanation.innerText()
+    const turns = await explanation.locator('.battle-turns li').allInnerTexts()
     await clipCheck()
     await shot('result')
     const evidence = await page.evaluate(() => {
@@ -141,13 +143,25 @@ async function play(scenario) {
     })
     await page.getByRole('button', { name: '战后论功' }).click()
     await page.getByRole('heading', { name: '战后论功' }).waitFor()
-    assert.equal(await explanation.innerText(), resultText)
+    const details = explanation.locator('#honors-details')
+    async function checkHonors() {
+      assert.equal(await explanation.locator('.battle-cause').innerText(), decision.summary)
+      if (decision.advice) assert.equal(await explanation.locator('.battle-advice').innerText(), decision.advice)
+      assert.equal(await details.isVisible(), false)
+      await explanation.getByRole('button', { name: '战况详情' }).click()
+      assert.equal(await details.isVisible(), true)
+      assert.deepEqual(await details.locator('.battle-turns li').allInnerTexts(), turns)
+      assert.equal(await details.locator('[data-result-lane]').count(), decision.objective?.lanes.length ?? 0)
+      await explanation.getByRole('button', { name: '收起详情' }).click()
+      assert.equal(await details.isVisible(), false)
+    }
+    await checkHonors()
     assert.equal(await page.locator('[data-honor]').count(), 9)
     await clipCheck()
     await shot('honors')
     if (scenario === 'loss') {
       await page.reload()
-      assert.equal(await explanation.innerText(), resultText)
+      await checkHonors()
     }
     assert.deepEqual(evidence.layout.violations, [])
     assert.equal(evidence.recallHitTests.blocked, 0)

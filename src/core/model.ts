@@ -29,6 +29,8 @@ export class Random {
 export interface Hero {
   id: string
   name: string
+  quality?: number
+  virtual?: boolean
   age: number
   skill?: Skill
   portraitUrl?: string
@@ -39,9 +41,14 @@ export interface Hero {
   stamina: number
   injured: number
   captured?: true
+  captiveUntil?: number
   trained: number
+  career?: {
+    appearances: number; wins: number; scoreTenths: number; mvp: number; flags: number; routs: number
+    last: { city: string; won: boolean; score: number; comment?: string }
+  }
   battlePractice?: Partial<Abilities>
-  fieldGrowth?: { rating: number; baseline: Abilities; limits: Abilities }
+  fieldGrowth?: { version?: 2; rating: number; baseline: Abilities; limits: Abilities; credited?: Partial<Abilities> }
   nativeIronWall?: boolean
   pendingTournamentReplacements?: true
   campUntil?: number
@@ -63,6 +70,7 @@ export const stars = (r: number) =>
             : r >= 32
               ? 2
               : 1
+export const heroStars = (h: Pick<Hero, 'quality' | 'rating'>) => h.quality ?? stars(h.rating)
 export const threshold = (rating: number) =>
   [32, 44, 54, 64, 80, 92, 100].find((n) => n > rating) ?? 100
 export const condition = (stamina: number) =>

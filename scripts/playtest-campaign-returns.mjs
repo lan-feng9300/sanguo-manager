@@ -33,6 +33,7 @@ const cue = (kind, id) => page.waitForFunction(([kind, id]) =>
 const report = {}
 try {
   await page.goto(new URL('/?playtest=1', process.env.PLAYTEST_URL ?? 'http://127.0.0.1:5182').href)
+  await page.getByRole('button', { name: '原版战役', exact: true }).click()
   await page.getByRole('button', { name: '察看宛城' }).click()
   await page.getByRole('button', { name: '进入中军大帐' }).click()
   await page.getByRole('button', { name: '出征宛城' }).click()

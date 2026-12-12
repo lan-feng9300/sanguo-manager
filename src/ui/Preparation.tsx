@@ -39,8 +39,9 @@ export function Recruitment({
           if (h) {
             const signed = g.roster.some(({ id }) => id === h.id)
             const behavior = g.fieldBehavior(h)
-            const ability = g.combatAbilities(h)
             const profile = h.army && h.army.role !== 'strategist' ? h.army : undefined
+            const ability = profile && g.combatAbilities(h)
+            const limits = profile && g.combatPotential(h)
             return (
             <div
               key={g.issue + '-' + i}
@@ -53,8 +54,9 @@ export function Recruitment({
               <p>
                 {h.age} 岁 · 潜力 {stars(h.cap)} 星
               </p>
-              {g.threeLaneExpedition && <small>{profile ? ARM_LABELS[profile.arm] + ' · ' + (behavior && BEHAVIOR_LABELS[behavior]) + ' · 辖 ' + profile.troops + ' 兵' : '军师'}</small>}
-              {profile && <div className="prep-abilities">{ABILITIES.map((key) => <span key={key}>{ABILITY_LABELS[key]} <b>{ability[key]}</b></span>)}</div>}
+              {g.threeLaneExpedition && <small>{profile ? ARM_LABELS[profile.arm] + ' · ' + (behavior && BEHAVIOR_LABELS[behavior]) + ' · 辖 ' + profile.troops + ' 兵' : '军师 · 谋略 ' + h.attrs.谋略}</small>}
+              {profile && <small>{g.fieldSpecialty(h)} · 当前 / 上限</small>}
+              {ability && limits && <div className="prep-abilities">{ABILITIES.map((key) => <span key={key}>{ABILITY_LABELS[key]} <b>{ability[key]}</b>/{limits[key]}</span>)}</div>}
               {signed ? <small>已入武将营</small> : <button type="button" className="sub" aria-label={'签入 ' + h.name}
                 onClick={() => { if (g.signRecruit(i)) { playScaleTick(4); refresh() } }}>签入</button>}
             </div>

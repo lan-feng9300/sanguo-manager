@@ -2,6 +2,7 @@ import type { Arm, Lane, RearEvent, Side } from './threeLaneBattle'
 import type { Ability } from './officerAbilities'
 
 export type FieldNumbers = {
+  routs?: number
   damage: number
   taken: number
   rounds: number
@@ -93,4 +94,42 @@ export function practiceFrom(n: FieldNumbers, arm: Arm): Ability | undefined {
   if (n.counters >= 2) return 'composure'
   if (n.fatigue >= 6) return 'endurance'
   if (n.effective >= 2 || n.damage >= 120) return 'siege'
+}
+
+// Keep the displayed components and score in the same integer tenths.
+export type Contribution = { label: string; points: number }
+
+export function fieldRating(unit: Pick<BattleStatRow, 'arm' | 'numbers' | 'full' | 'survivors' | 'casualty'>,
+  won: boolean, flag: boolean) {
+  const { arm, numbers: n, survivors, full, casualty } = unit
+  const parts: Contribution[] = []
+  const duties: Contribution[] = []
+  const add = (label: string, tenths: number, duty = true) => {
+    if (!Math.round(tenths)) return
+    const part = { label, points: Math.round(tenths) / 10 }
+    parts.push(part)
+    if (duty) duties.push(part)
+  }
+  add('出阵', 54, false)
+  if (won) add('胜局', 8, false)
+  const damage = '杀伤' + Math.round(n.damage)
+  add(damage, Math.min(28, n.damage / 43), false)
+  add('余兵' + survivors, full ? 4 * survivors / full : 0, false)
+  if (arm === 'shield') {
+    add('承伤' + Math.round(n.taken), Math.min(9, n.taken / 75))
+    add('铁壁减损' + Math.round(n.shieldSaved ?? 0), Math.min(4, (n.shieldSaved ?? 0) / 25))
+  }
+  add('护弓' + n.protected + '轮', Math.min(10, n.protected * 2))
+  add('克制' + n.counters + '次', Math.min(8, n.counters * (arm === 'spear' ? 2 : 1)))
+  if (arm === 'archer') add('有效齐射' + n.effective + '/' + n.rounds, Math.min(9, n.effective))
+  add('侧击' + n.flank + '次', Math.min(12, n.flank * 4))
+  if (flag) add('夺旗', 15)
+  const loss = casualty === 'captured' ? '被俘' : '重伤'
+  if (casualty) add(loss, -13, false)
+  const score = Math.min(100, parts.reduce((sum, part) => sum + Math.round(part.points * 10), 0)) / 10
+  const highlights = duties.sort((a, b) => b.points - a.points).map(part => part.label)
+  if (casualty) highlights.splice(1, 0, loss)
+  if (n.damage > 0) highlights.push(damage)
+  const comment = highlights.slice(0, 2).join(' · ') || '未录得杀伤或专项贡献'
+  return { score, comment, parts }
 }

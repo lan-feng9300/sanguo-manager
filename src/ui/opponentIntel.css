@@ -63,7 +63,7 @@
 :is(.opponent-intel, .opponent-dossier) [data-force="friendly"] { color: var(--friendly-ink); }
 :is(.opponent-intel, .opponent-dossier) [data-force="enemy"] { color: var(--enemy-ink); }
 .opponent-dossier [data-force="ally"] { color: #ffdb87; }
-.opponent-comparison-heading, .opponent-comparison > div {
+.opponent-comparison-heading, :is(.opponent-comparison, .opponent-team-abilities) > div {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
@@ -72,12 +72,29 @@
 }
 .opponent-comparison-heading { padding-bottom: 2px; }
 .opponent-comparison-heading h3 { min-width: 4rem; }
-.opponent-comparison { margin: 0; border-top: 1px solid #635135; }
-.opponent-comparison > div { padding: 2px 0; border-bottom: 1px solid #5c4b34; }
-.opponent-comparison dt { min-width: 4rem; }
-.opponent-comparison dd { display: grid; grid-template-columns: 5ch minmax(0, 1fr); gap: 4px; align-items: center; font-variant-numeric: tabular-nums; }
-.opponent-comparison dd span { display: block; height: 4px; background: #594834; }
-.opponent-comparison dd i { display: block; height: 100%; background: currentColor; }
+:is(.opponent-comparison, .opponent-team-abilities) { margin: 0; border-top: 1px solid #635135; }
+:is(.opponent-comparison, .opponent-team-abilities) > div { padding: 2px 0; border-bottom: 1px solid #5c4b34; }
+:is(.opponent-comparison, .opponent-team-abilities) dt { min-width: 4rem; }
+:is(.opponent-comparison, .opponent-team-abilities) dd { display: grid; grid-template-columns: 5ch minmax(0, 1fr); gap: 4px; align-items: center; font-variant-numeric: tabular-nums; }
+:is(.opponent-comparison, .opponent-team-abilities) dd span { display: block; height: 4px; background: #594834; }
+:is(.opponent-comparison, .opponent-team-abilities) dd i { display: block; height: 100%; background: currentColor; }
+.opponent-team-heading {
+  display: grid;
+  grid-template-columns: minmax(4rem, max-content) repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 1px 8px;
+  padding: 4px 6px;
+  border-top: 1px solid #8f7147;
+  background: #1b170f66;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.opponent-team-heading [data-force] { text-align: center; }
+.opponent-team-heading strong { color: #f6d99c; letter-spacing: .08em; }
+.opponent-team-heading b { font: 700 21px/1.08 Georgia, serif; }
+.opponent-team-abilities + .opponent-comparison { border-top: 0; }
+.opponent-managed .opponent-methods { margin-top: 4px; }
+.opponent-managed .opponent-garrison:empty { display: none; }
 .opponent-method { margin-block: 2px 5px; color: #dfc695; }
 .opponent-method summary { width: max-content; cursor: pointer; }
 .opponent-method summary:focus-visible { outline: 2px solid #ffdda0; outline-offset: 2px; }
@@ -105,7 +122,7 @@
 .opponent-intel .opponent-empty { padding-block: 8px 2px; }
 
 .opponent-dossier {
-  width: min(520px, calc(100vw - 24px));
+  width: min(640px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
   padding: 16px;
   overflow: auto;
@@ -120,13 +137,14 @@
 .opponent-dossier-header p { margin-top: 3px; }
 .opponent-dossier button { white-space: nowrap; }
 .opponent-dossier .opponent-dossier-note { margin-top: 7px; color: #ffdb9b; }
-.opponent-friendly-select { margin-top: 8px; }
+.opponent-friendly-select { flex-wrap: wrap; margin-top: 8px; }
 .opponent-dossier-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 10px; margin-top: 5px; }
 .opponent-radar { display: block; width: 100%; max-width: 250px; margin-inline: auto; }
 .opponent-radar-grid { fill: none; stroke: #9f835699; stroke-width: 1; }
 .opponent-radar text { font: 700 13px var(--camp-serif); fill: #f6deae; }
 .opponent-radar-shape { fill: color-mix(in srgb, currentColor 22%, transparent); stroke: currentColor; stroke-width: 2; }
 .opponent-radar-overlay { fill: color-mix(in srgb, currentColor 12%, transparent); stroke-dasharray: 5 3; }
+.dossier-field-notes { border-top: 1px solid #806846; padding-top: 6px; font-size: 13px; line-height: 1.65; }
 .opponent-abilities { width: 100%; border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
 .opponent-abilities :is(th, td) { padding: 4px 2px; border-bottom: 1px solid #665238; }
 .opponent-abilities th[scope="row"] { color: #e9d0a4; }
@@ -140,11 +158,11 @@
 @media (min-width: 1180px) {
   .opponent-comparison-heading { display: flex; }
   .opponent-comparison-heading h3 { margin-inline-end: auto; }
-  .opponent-comparison { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .opponent-comparison > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 3px; padding: 3px 3px 5px; text-align: center; }
-  .opponent-comparison > div + div { border-inline-start: 1px solid #5c4b34; }
-  .opponent-comparison dt { grid-column: 1 / -1; min-width: 0; }
-  .opponent-comparison dd { grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  :is(.opponent-comparison, .opponent-team-abilities) { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  :is(.opponent-comparison, .opponent-team-abilities) > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 3px; padding: 3px 3px 5px; text-align: center; }
+  :is(.opponent-comparison, .opponent-team-abilities) > div + div { border-inline-start: 1px solid #5c4b34; }
+  :is(.opponent-comparison, .opponent-team-abilities) dt { grid-column: 1 / -1; min-width: 0; }
+  :is(.opponent-comparison, .opponent-team-abilities) dd { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .opponent-methods { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
   .opponent-methods > :first-child:not([open]) { margin-inline-end: auto; }
   .opponent-methods > [open] { flex: 1 0 100%; }
@@ -160,3 +178,32 @@
 .camp-tradeoff [data-tradeoff-risk] { color: #ffc3a5; }
 .camp-tradeoff [data-tradeoff-delta] { color: #ffe0a6; font-variant-numeric: tabular-nums; }
 .camp-tradeoff > small { color: #bda98a; }
+
+.opponent-intel .last-battle summary { width: auto; padding: 5px 8px; color: #c2ddab; background: #1d231999; line-height: 1.45; }
+
+@media (min-width: 1180px) {
+  .opponent-managed :is(.opponent-comparison, .opponent-team-abilities) > div {
+    padding: 4px 2px 5px;
+    line-height: 1.3;
+  }
+  .opponent-managed :is(.opponent-comparison, .opponent-team-abilities) dd {
+    gap: 2px;
+    font-family: Arial, sans-serif;
+    font-size: 13px;
+  }
+  .opponent-managed .opponent-long-number { font-size: 12px; letter-spacing: -.04em; }
+  .opponent-managed .opponent-officers { grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); }
+  .opponent-managed .opponent-team-abilities dt { color: #ffe6bb; }
+  .opponent-managed .opponent-team-abilities dd span { height: 3px; }
+  .opponent-managed .camp-tradeoff { margin-block: 5px; padding-block: 5px; gap: 3px; }
+}
+@media (min-width: 1180px) and (max-height: 760px) {
+  .opponent-managed { padding: 7px 11px 9px; }
+  .opponent-managed .opponent-heading { padding-bottom: 3px; }
+  .opponent-managed .opponent-muster { margin-top: 3px; }
+  .opponent-managed .opponent-arms { margin-block: 4px 5px; }
+  .opponent-managed .opponent-team-heading { padding-block: 3px; }
+  .opponent-managed :is(.opponent-comparison, .opponent-team-abilities) > div { padding-block: 3px 4px; }
+  .opponent-managed .opponent-methods { margin-top: 2px; }
+  .opponent-managed .opponent-method { margin-bottom: 2px; }
+}

@@ -1,0 +1,107 @@
+main.battle-training.yard-page {
+  --head: 76px;
+  --seats: 108px;
+  margin: 0 auto; padding: 0; max-width: 1920px;
+  color: #f7e6cb; background: #181410; min-height: 100dvh;
+}
+.yard-page > .heading {
+  position: sticky; top: 0; z-index: 5; min-height: var(--head);
+  padding: 9px 2vw; color: #e9ca8e;
+  background: radial-gradient(ellipse at top left,#483321 0%,transparent 62%),#1c1713;
+  border-bottom: 3px double #9b7846;
+}
+.yard-title,.yard-page .training-actions { display:flex; align-items:center; gap:13px; flex-wrap:wrap }
+.yard-title .brand-seal { display:grid; place-items:center; font:23px var(--kai); padding:0 }
+.yard-title h1 { font-size:35px; margin:0; letter-spacing:3px; color:#f6dba7 }
+.yard-title > div { padding-left:16px; border-left:1px solid #765337 }
+.yard-title h2 { font-size:19px; letter-spacing:2px }
+.yard-page .training-actions { font-size:14px; gap:12px }
+.yard-page .training-actions button { color:#f2d39d; white-space:nowrap }
+.yard-page .training-actions .sub,.yard-page .field-training .panelhead button { padding:8px 12px; font-size:14px }
+.yard-page .training-returns { margin:0; padding:9px 2vw }
+.drill-view { display:grid; grid-template-rows:minmax(300px,calc(100dvh - var(--head) - var(--seats))) auto }
+.drill-land {
+  position:relative; isolation:isolate; overflow:hidden;
+  background:#88674a url('/art/camp/drill-yard.png') no-repeat; background-size:100% 100%;
+}
+.drill-land canvas { position:absolute; inset:0; width:100%; height:100%; z-index:-1; }
+.drill-land::after { content:""; position:absolute; inset:0; pointer-events:none; z-index:-1; background:linear-gradient(#29150633,transparent 13%,transparent 84%,#34180066); box-shadow:inset 0 0 50px #351f0e55 }
+.drill-tool { position:absolute; right:1.5%; top:12px; display:flex; gap:8px }
+.drill-tool button,.drill-tool span,.drill-tag { color:#fff0c9; background:#241b13e8; border:1px solid #d2ac6a; padding:6px 13px; box-shadow:0 2px 5px #22140850; border-radius:2px; text-shadow:0 1px 2px #120a03 }
+.drill-tool button,.drill-tool span { font-size:13px }
+.drill-tag { position:absolute; left:30%; top:42%; transform:translate(-50%, -100%); font:700 17px var(--kai); white-space:nowrap; border:3px double #d3b16d }
+.drill-tag[data-seat="1"] { left:70% }
+.drill-tag::after { content:""; position:absolute; top:calc(100% + 3px); left:calc(50% - 7px); border:7px solid transparent; border-top-color:#ffda8b; filter:drop-shadow(0px 1px 2px #3c2916) }
+.drill-tag::before { content:""; position:absolute; top:100%; left:10%; width:80%; height:clamp(45px,12vh,115px) }
+.yard-seats { display:grid; grid-template-columns:1fr 1fr; min-height:var(--seats); background:linear-gradient(100deg,#36271a,#1e1914 48%,#2e2217); border-block:3px double #a78652 }
+.yard-seat, .yard-info { display:flex; align-items:center; gap:clamp(10px,1.5vw,24px); text-align:left }
+.yard-seat { padding:10px 3vw; color:#eed7ac; justify-content:space-between }
+.yard-seat+.yard-seat { border-left:1px solid #93703f }
+.yard-seat[data-watching=true],.yard-open:hover { background:#c1802924 }
+.yard-info { flex:1; color:inherit }
+.yard-seat .camp-face,.yard-add { width:74px; height:74px; border:3px double #c69b5d; flex-shrink:0 }
+.yard-add { display:grid; place-items:center; border:1px dashed #b29564; background:#15120e77 }
+.yard-seat strong { display:block; font:700 23px var(--kai); margin-bottom:4px }
+.yard-seat small { display:block; color:#dac5a3; font-size:13px; line-height:1.5 }
+.yard-seat em { color:#ffb68a; font-style:normal }
+.yard-watch,.yard-open b { margin-left:auto; color:#f7d692; padding:9px 24px; background:#493420; border:3px double #c9a363; font:700 18px var(--kai); white-space:nowrap }
+.yard-page .training-grid { padding:20px 16px; margin:auto; max-width:1120px; min-height:calc(100dvh - var(--head)); scroll-margin-top:var(--head) }
+.yard-page .training-roster ul { max-height:calc(100dvh - var(--head) - 104px); overflow:auto }
+.yard-page .field-training .panelhead { flex-wrap:wrap; gap:7px }
+.yard-page .field-training .panelhead h2 { margin-right:auto }
+.yard-page .field-training-form { gap:10px }
+.yard-page .training-forecast { background:#171411; padding:9px 12px }
+@media (min-aspect-ratio: 2/1) {
+  .drill-view { grid-template-rows:max(340px,38vw) auto }
+}
+@media (max-width:1150px) {
+  .yard-page .training-actions,.yard-title { gap:8px }
+  .yard-title h1 { font-size:27px }
+  .yard-page .training-actions .sub { padding:7px }
+  .yard-title p { font-size:11px }
+  .yard-seat { padding-inline:1.6vw }
+  .yard-watch,.yard-open b { padding:9px 12px }
+  .yard-seat strong { font-size:19px }
+}
+@media (max-aspect-ratio: 3/2) {
+  .drill-view { grid-template-rows:48vw auto }
+}
+@media (max-width:950px) {
+  .yard-page > .heading { position:static; padding:10px 12px }
+  .yard-page .training-grid { scroll-margin-top:0 }
+  .yard-page .training-roster ul { max-height:240px }
+  .yard-seat .camp-face,.yard-add { width:48px; height:48px }
+  .yard-seat strong { font-size:17px }
+  .yard-seat small { font-size:12px }
+  .drill-tag { font-size:14px; padding:4px 7px }
+}
+@media (max-width:730px) {
+  .yard-seats { grid-template-columns:1fr }
+  .yard-seat { padding:10px 12px }
+  .yard-seat+.yard-seat { border-left:0; border-top:1px solid #725b3a }
+  .yard-page .training-grid { display:block; padding:12px 6px }
+  .yard-page .training-roster { margin-bottom:10px }
+  .yard-page .training-roster ul { max-height:135px }
+  .yard-page .field-training .training-abilities { grid-template-columns:1fr }
+  .yard-title .brand-seal { display:none }
+  .yard-title p { max-width:200px }
+  .drill-tag,.drill-tool button { font-size:12px; padding:4px 5px }
+  .drill-tool { top:5px }
+  .drill-tag::before { height:38px }
+}
+.yard-overview { height:calc(100dvh - var(--head)); display:flex; flex-direction:column }
+.yard-overview .training-returns { flex:none }
+.yard-overview .drill-view { flex:1; grid-template-rows:minmax(0,1fr) auto; min-height:0 }
+.yard-page .training-officer .camp-face { flex-shrink:0 }
+.yard-page .training-roster li strong { overflow-wrap:anywhere }
+.yard-page .training-roster button span { flex-shrink:0 }
+.drill-tag[data-virtual] { padding-inline:6px; font-size:14px }
+@media (max-aspect-ratio: 3/2),(min-aspect-ratio: 2/1),(max-width:950px) {
+  .yard-overview { height:auto }
+  .yard-overview .drill-view { grid-template-rows:minmax(0,48vw) auto }
+}
+@media (max-width:730px) {
+  .drill-tag[data-virtual] { white-space:normal; width:21%; padding:2px; font-size:11px }
+  .yard-info .camp-face { flex:none }
+  .yard-page .training-roster button { flex-wrap:wrap; gap:2px }
+}

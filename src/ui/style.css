@@ -150,7 +150,7 @@ main {
 .mast nav {
   align-self: stretch;
   display: flex;
-  gap: 18px;
+  gap: 0;
 }
 .mast nav button {
   position: relative;
@@ -159,10 +159,11 @@ main {
   justify-content: center;
   gap: 9px;
   color: #bdb4a4;
-  padding: 0 12px;
+  padding: 0 clamp(12px, 1.45vw, 21px);
   white-space: nowrap;
   font-weight: 600;
 }
+.mast nav button:hover, .mast nav button:focus-visible { color: #ffe1a5; background: #af8b4814; }
 .mast nav button.active {
   color: #ebc47d;
   background: linear-gradient(0deg, #af8b4814, transparent 62%);
@@ -199,6 +200,7 @@ main {
 .resources svg {
   color: #c8a66c;
 }
+.resources .turn-income { color: #c1d6a4; margin-left: 1px; }
 .resources em {
   font-size: 12px;
   font-weight: 400;
@@ -290,6 +292,14 @@ main {
   white-space: nowrap;
 }
 .threat > button { white-space: nowrap; }
+.threat.practice-note {
+  background: linear-gradient(98deg, #273627, #24271b);
+  border-color: #707049;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.practice-note .threat-label { color: #d7dca7; border-color: #707049; }
+.practice-note a { margin-left: auto; white-space: nowrap; text-decoration: none; }
 @media (max-width: 740px) {
   .threat:has(> button) { flex-wrap: wrap; gap: 6px 12px; }
 }
@@ -988,13 +998,18 @@ select {
     padding: 17px;
   }
 }
+@media (max-width: 1180px) {
+  .mast nav button { padding-inline: 10px; }
+  .mast { gap: 24px; }
+}
+@media (min-width: 761px) and (max-width: 980px), (max-width: 480px) {
+  .mast nav button svg { display: none; }
+}
 @media (max-width: 1050px) {
   .mast {
     gap: 22px;
   }
-  .mast nav {
-    gap: 4px;
-  }
+  .mast nav button { padding-inline: clamp(4px, 3vw - 19px, 8px); gap: 5px; }
   .resources {
     gap: 12px;
   }
@@ -1042,7 +1057,8 @@ select {
     margin-top: 8px;
   }
   .mast nav button {
-    padding: 10px 9px;
+    flex: 1;
+    padding: 10px 3px;
     font-size: 13px;
   }
   .brand strong {
@@ -1275,4 +1291,13 @@ select {
   .slip.opened { min-height: 202px; }
   .slip.opened h3 { font-size: 22px; }
   .slip.opened .emblem { width: 34px; height: 34px; }
+}
+@media (min-width: 1000px) and (max-height: 810px) {
+  .campaign-app[data-campaign-page="scout"] .heading { padding: 10px 0; }
+  .campaign-app[data-campaign-page="scout"] .threat { margin-bottom: 10px; }
+  .prep-intro { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 20px; padding: 12px 16px; }
+  .prep-intro h3 { font-size: 22px; }
+  .prep-intro p, .prep-focus { margin-top: 0; }
+  .slips { padding-block: 6px; }
+  .prep-actions { padding: 10px; }
 }

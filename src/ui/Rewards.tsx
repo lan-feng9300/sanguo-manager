@@ -1,21 +1,70 @@
-import { useState, useEffect } from 'react'
-import { offers, type Campaign, type Disposition } from '../core/campaign'
-import { stars } from '../core/model'
+import { useState, useEffect, useLayoutEffect } from 'react'
+import type { Campaign, Disposition } from '../core/campaign'
+import { heroStars, stars } from '../core/model'
 import { technique } from '../core/battle'
 import { battleOfficerId } from '../core/campFormation'
 import { Icon, Stars } from './Art'
 import { Portrait } from './Portrait'
 import { MapPanel } from './Atlas'
 import { playGongStamp, playScaleTick, unlock } from '../audio/sfx'
-import { CampFace, conditionText } from './Expedition'
+import { CampFace, CampName } from './CampFace'
+import { TalentCard } from './TalentCard'
+import { conditionText } from './Expedition'
 import { FieldReview } from './FieldReview'
-import { ABILITY_LABELS } from '../core/officerAbilities'
+import { ARM_LABELS } from '../core/opponentIntel'
+import { ABILITIES, ABILITY_LABELS } from '../core/officerAbilities'
 import { IRON_WALL_REQUIREMENTS } from '../core/battleStats'
 import { TOURNAMENT_ROUNDS } from '../core/shortTournament'
-import { LANE_INFO } from '../core/threeLaneBattle'
-import { BattleExplanation } from './BattleExplanation'
+import { CareerHighlights } from './CareerHighlights'
+import { BattleDetails } from './BattleExplanation'
 import { officerPortrait } from '../render3d/officerPortraits'
 import './theater.css'
+import './captives.css'
+
+function Requirement({ label, unit, current, required }: {
+  label: string; unit: string; current: number; required: number
+}) {
+  const gap = required - current
+  return <li data-met={gap <= 0}>
+    <span>{label}</span>
+    <span><b>{current.toLocaleString('zh-CN')}</b> / {required.toLocaleString('zh-CN')}</span>
+    <span>{gap > 0 ? '还差 ' + gap.toLocaleString('zh-CN') + ' ' + unit : '✓ 已满足'}</span>
+  </li>
+}
+
+function CaptiveCouncil({ g, resolve, notice }: {
+  g: Campaign; resolve: (action: 'release' | 'recruit') => void; notice: string
+}) {
+  const r = g.result!, captive = r.captive!, d = g.dynasty!, terms = g.captiveTerms!
+  const past = Object.entries(r.captiveDispositions ?? {})
+  const index = past.length + 1
+  const total = index + (r.remainingCaptives?.length ?? 0)
+  const unit = captive.army
+  const troops = unit && unit.role !== 'strategist' ? unit.troops : 0
+  const previous = past.at(-1)
+  return <section className="captive-council" aria-label="逐将招降" data-captive={captive.id}>
+    <TalentCard hero={captive} g={g} tag="俘将" />
+    <div className="captive-terms">
+      <header><h2>归附条件</h2><span>第 {index} / {total} 人</span></header>
+      <p>所部余兵 <b>{troops.toLocaleString('zh-CN')}</b> 人{troops > 0 && '，归附后随将入驻' + g.origin!.name}。</p>
+      <div className="captive-columns"><span>条件</span><span>当前 / 所需</span><span>进度</span></div>
+      <ul>
+        <Requirement label="城池" unit="座城" current={g.holdings} required={terms.cities} />
+        <Requirement label={d.lord === '刘备' && terms.required > 0 ? '声望 −20%' : '声望'} unit="声望" current={d.fame} required={terms.required} />
+        <Requirement label={d.lord === '曹操' ? '安家费 −15%' : '安家费'} unit="银" current={g.silver} required={terms.cost} />
+      </ul>
+      <small>{terms.eligible ? '支付安家费即可归附。' : '条件未满足，本次可礼遇放归。'}首克奖励在处置完毕后到账。</small>
+      <div className="captive-buttons">
+        <button type="button" className="gold" disabled={!terms.eligible}
+          onClick={() => resolve('recruit')}>招降入营 · 支付 {terms.cost} 银</button>
+        <button type="button" className="sub" onClick={() => resolve('release')}>
+          礼遇放归 · {terms.releaseFame ? '声望 +' + terms.releaseFame : '本将已获声望'}
+        </button>
+      </div>
+      <div className="captive-notice" role="status">{notice || (previous && previous[0] + (previous[1] === 'recruit' ? '已入营' : '已放归'))}</div>
+    </div>
+  </section>
+}
 
 export function Rewards({
   g,
@@ -26,19 +75,39 @@ export function Rewards({
   done: () => void
   changed: () => void
 }) {
-  const [beat, setBeat] = useState<'honors' | 'table' | 'seal'>('honors'),
+  const r = g.result!
+  const [beat, setBeat] = useState<'honors' | 'table' | 'seal'>(() =>
+    g.dynasty && !r.stamped && Object.keys(r.captiveDispositions ?? {}).length ? r.dealt ? 'seal' : 'table' : 'honors'),
+    [firstConquest] = useState(() => g.dynasty && !r.stamped && r.won && !r.defense &&
+      r.tournamentRound === undefined && g.target && !g.dynasty.conquered.includes(g.target.id)),
+    [notice, setNotice] = useState(''),
+    [showDetails, setShowDetails] = useState(false),
     [coins, setCoins] = useState(0),
     [office, setOffice] = useState(false)
-  const r = g.result!
+  const captive = r.captive
+  const army = captive?.army && captive.army.role !== 'strategist' ? captive.army : undefined
+  const field = army && captive
+  const values = field && g.combatAbilities(field)
+  const limits = field && g.combatPotential(field)
   const chips = [
       ...(coins === 1 ? [0] : coins === 2 ? [1] : coins === 3 ? [0, 1] : []),
       ...(office ? [2] : []),
     ],
     terms = g.terms(chips)
-  const promotion = stars(r.after) > stars(r.before)
+  const promotion = r.mvp.quality == null && stars(r.after) > stars(r.before)
   const round = r.tournamentRound === undefined ? undefined : TOURNAMENT_ROUNDS[r.tournamentRound]
   function resolve(action: Disposition) {
-    if (!g.dispose(action, chips)) return
+    if (!captive || r.captive !== captive) return
+    const beforeTroops = g.origin?.soldiers ?? 0, beforeSilver = g.silver, beforeFame = g.dynasty?.fame ?? 0
+    if (!g.dispose(action, chips)) {
+      if (g.dynasty) setNotice('未能招降，请重新核对条件。')
+      return
+    }
+    if (g.dynasty) {
+      const arrivals = (g.origin?.soldiers ?? 0) - beforeTroops
+      setNotice(action === 'recruit' ? captive.name + '归附 · 支付 ' + (beforeSilver - g.silver) +
+        ' 银 · ' + g.origin!.name + '兵员 +' + arrivals : captive.name + '放归 · 声望 +' + (g.dynasty.fame - beforeFame))
+    }
     if (r.dealt) setBeat('seal')
     setCoins(0)
     setOffice(false)
@@ -51,12 +120,15 @@ export function Rewards({
       return done()
     }
     if (beat === 'honors') setBeat(r.captive && !r.dealt ? 'table' : 'seal')
-    else if (beat === 'table') resolve('release')
+    else if (beat === 'table') {
+      if (!g.dynasty) resolve('release')
+    }
     else {
       if (g.stamp()) changed()
       done()
     }
   }
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [beat, captive])
   useEffect(() => {
     if (beat === 'honors') {
       playScaleTick(1)
@@ -64,8 +136,7 @@ export function Rewards({
     if (beat === 'seal') {
       const impact = setTimeout(() => {
           if (r.won) playGongStamp()
-          g.stamp()
-          changed()
+          if (g.stamp()) changed()
         }, 300),
         finish = setTimeout(done, 3600)
       return () => {
@@ -76,7 +147,7 @@ export function Rewards({
   }, [beat, g, changed, done, r.won])
 
   return (
-    <main className={'spoils ' + beat} onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
+    <main className={'spoils ' + beat} data-dynasty={g.dynasty?.lord} onPointerDownCapture={unlock} onKeyDownCapture={unlock}>
       <header className="spoils-heading">
         <div className="chapter">
           <i />
@@ -89,34 +160,54 @@ export function Rewards({
               ? '帐前招降'
               : '疆域战报'}
         </h1>
+        {beat === 'honors' && r.highlightIds && <CareerHighlights dynasty={!!g.dynasty} ids={r.highlightIds} recent={g.recentClips} />}
       </header>
       {beat === 'honors' ? (
         <section className="fm-honors" aria-label="全军 0 至 10 分评分">
-          {r.decision && <BattleExplanation decision={r.decision} captures={r.pursuitCaptures} />}
-          {r.statistics && <FieldReview stats={r.statistics} enemyName={r.decision?.enemyName ?? '守'} />}
-          {round && <p className="battle-cause">{r.won ? round.name === '决赛' ? '决赛获胜，结算后领取冠军奖银。' :
-            '本轮获胜，结算后查看下一轮日期。' : '本轮告负，结算后结束本届演武。'}余兵、疲劳、伤病和成长随军返回战役。</p>}
-          {!round && !r.won && r.decision?.objective?.lane && <p className="battle-cause">
-            下次可试在{LANE_INFO[r.decision.objective.lane].label}留一支前排或设置后营接应。立即再战会按现存兵力和体能出征，再扣军粮。{r.defense
-              ? '新野仍可重新整备，城外尚有北军 ' + g.siege.toLocaleString() + ' 人。'
-              : '休整一旬可恢复体能并缩短伤期，北境也会推进一旬。'}
-          </p>}
-          <div className="fm-honors-header"><div className="fm-mvp" data-mvp={r.mvp.id} data-mvp-promotion={promotion}>
-            <CampFace officer={r.mvp} />
-            <div><strong>本场首功 · {r.mvp.name}</strong>
-              <small>武将评级 {r.before.toFixed(1)}{r.after !== r.before && ' → ' + r.after.toFixed(1)}</small>
-              {promotion && <em> · 破境升至{stars(r.after)}星</em>}
+          <div className="battle-explanation" aria-label="胜败复盘">
+            <div className="fm-honors-header">
+              {r.decision && <div className="fm-verdict">
+                <p className="battle-cause">{r.decision.summary}</p>
+                {r.decision.advice && <p className="battle-advice">{r.decision.advice}</p>}
+              </div>}
+              <div className="fm-mvp" data-mvp={r.mvp.id} data-mvp-promotion={promotion}>
+                <CampFace officer={r.mvp} />
+                <div><strong>首功 · <CampName officer={r.mvp} /></strong>
+                  <small>{r.mvp.quality != null ? '★' + heroStars(r.mvp) + ' · 能力' : '评级'} {r.before.toFixed(1)}{r.after !== r.before && ' → ' + r.after.toFixed(1)}</small>
+                  {promotion && <em>升至{stars(r.after)}星</em>}
+                </div>
+              </div>
+              <div className="fm-survivors">全军余兵<strong>{r.survivors.toLocaleString()}</strong></div>
+              {(r.decision || round || r.statistics) && <button type="button" className="fm-review-toggle"
+                aria-expanded={showDetails} aria-controls="honors-details" onClick={() => setShowDetails(!showDetails)}>
+                {showDetails ? '收起详情' : '战况详情'}
+              </button>}
             </div>
-          </div><span>全军余兵 {r.survivors.toLocaleString()}</span></div>
+            <div id="honors-details" hidden={!showDetails}>
+              {r.decision && <BattleDetails decision={r.decision} captures={r.pursuitCaptures} />}
+              {round && <p>{r.won ? round.name === '决赛' ? '结算后领取冠军奖银。' :
+                '结算后查看下一轮日期。' : '本届演武结束。'}余兵、疲劳、伤病和成长随军返回战役。</p>}
+              {!round && !r.won && r.decision?.objective?.lane && <p>
+                再战沿用当前兵力和体能，另耗军粮。{r.defense
+                  ? '新野仍可整备，城外尚有北军 ' + g.siege.toLocaleString() + ' 人。'
+                  : '休整可恢复体能、缩短伤期，北境也会推进一旬。'}
+              </p>}
+              {r.statistics && <p>评分上限 10 分，未出战不计分。实战成长取决于战果、年龄和潜力。</p>}
+            </div>
+          </div>
           <table>
-            <thead><tr><th scope="col">武将</th><th scope="col">评分 / 10</th><th scope="col">杀伤</th><th scope="col">余兵</th><th scope="col">战后状态</th>{r.statistics && <th scope="col">实战成长</th>}</tr></thead>
-            <tbody>{r.honors?.map(({ officer, score, damage, survivors, practice, ironWall, promotion, returnedFromCapture, condition = officer }) => (
+            <thead><tr><th scope="col">武将</th><th scope="col">评分 / 10 · 本场表现</th><th scope="col">杀伤</th><th scope="col">余兵</th><th scope="col">战后状态</th>{r.statistics && <th scope="col">实战成长</th>}</tr></thead>
+            <tbody>{r.honors?.map(({ officer, score, comment, parts, damage, survivors, practice, ironWall, promotion, returnedFromCapture, condition = officer }) => (
               <tr key={officer.id} data-honor={officer.id} data-rating={score ?? 'bench'} data-stamina={condition.stamina}
                 data-injured={condition.injured} data-captured={!!condition.captured} data-survivors={survivors ?? ''}
                 data-returned-from-capture={returnedFromCapture}>
-                <th scope="row">{officer.name}</th><td>{score === null ? '未出战' : score.toFixed(1)}</td>
+                <th scope="row"><CampName officer={officer} /></th><td>{score === null ? '未出战' : parts ? <details className="honor-score">
+                  <summary>{score.toFixed(1)}　<span>{comment}</span></summary>
+                  <div>{parts.map(({ label, points }) => <span key={label}>{label} {points > 0 ? '+' : ''}{points.toFixed(1)}</span>)}</div>
+                </details> : [score.toFixed(1), comment].filter(Boolean).join('　')}</td>
                 <td>{score === null ? '—' : Math.round(damage).toLocaleString()}</td><td>{survivors?.toLocaleString() ?? '—'}</td>
                 <td>{returnedFromCapture && '本场被俘，赛后送还归营 · '}{conditionText(condition)}
+                  {g.dynasty && condition.captured && ' · 三旬后归队'}
                   {(condition.captured || condition.injured > 0) && ' · 体能 ' + condition.stamina + '%'}</td>
                 {r.statistics && <td data-field-practice={practice?.ability}>{practice && practice.amount > 0 && ABILITY_LABELS[practice.ability] + ' +' + practice.amount}
                   {ironWall && <span data-iron-wall-result={ironWall.learned ? 'learned' : 'progress'}>{practice && practice.amount > 0 && ' · '}
@@ -125,12 +216,15 @@ export function Rewards({
                     {!ironWall.learned && (ironWall.protection !== undefined && ironWall.protection < IRON_WALL_REQUIREMENTS.protection
                       ? ` · 先练防护 ${ironWall.protection} / ${IRON_WALL_REQUIREMENTS.protection}`
                       : ` · 尚需护弓 ${IRON_WALL_REQUIREMENTS.coveredRounds - ironWall.coveredRounds} 轮或受冲击 ${IRON_WALL_REQUIREMENTS.impacts - ironWall.impacts} 次`)}</span>}
-                  {promotion && <strong> · 升至 {promotion} 星</strong>}
+                  {officer.quality == null && promotion && <strong> · 升至 {promotion} 星</strong>}
                   {!ironWall && (!practice || practice.amount <= 0) && '—'}</td>}
               </tr>
             ))}</tbody>
           </table>
+          {r.statistics && <FieldReview stats={r.statistics} enemyName={r.decision?.enemyName ?? '守'} />}
         </section>
+      ) : beat === 'table' && g.dynasty && r.captive ? (
+        <CaptiveCouncil key={r.captive.id} g={g} resolve={resolve} notice={notice} />
       ) : beat === 'table' && r.captive ? (
         <section className="negotiation">
           <div className="prisoner">
@@ -140,8 +234,13 @@ export function Rewards({
               <h2>{r.captive.name}</h2>
               <Stars h={r.captive} />
               <p>
-                潜力 {stars(r.captive.cap)} 星 · {technique(r.captive)}
+                潜力 {stars(r.captive.cap)} 星 · {field && army ?
+                  ARM_LABELS[army.arm] + ' · ' + g.fieldSpecialty(field) : technique(r.captive)}
               </p>
+              {values && limits && <div className="prisoner-stats">
+                <small>当前 / 上限</small>
+                {ABILITIES.map(key => <span key={key}>{ABILITY_LABELS[key]} <b>{values[key]}</b>/{limits[key]}</span>)}
+              </div>}
             </div>
           </div>
           <div className="offer-table">
@@ -206,7 +305,13 @@ export function Rewards({
       ) : (
         <div className="stamp-stage">
           <MapPanel g={g} city={g.target!} select={() => {}} stamp={r.won} />
-          {r.stamped && <div className="seal-news">{r.won ? r.defense ? '新野之围已解' : '克复' + r.city + ' · 驻军 ' + r.survivors.toLocaleString() : '败军已返回大营'}</div>}
+          {r.stamped && <div className="seal-news" role="status">
+            <span>{r.won ? r.defense ? '新野之围已解' : '克复' + r.city + ' · 驻军 ' +
+              (g.dynasty ? g.target!.soldiers : r.survivors).toLocaleString() : '败军已返回大营'}</span>
+            {firstConquest && g.dynasty?.lastReward && <strong>已到账 · {g.dynasty.lastReward}</strong>}
+            {g.dynasty && <span>本旬城池收入 +{g.turnIncome} 银</span>}
+            {notice && <span>{notice}</span>}
+          </div>}
           <div
             className={'big-seal ' + (r.won ? '' : 'defeat')}
             style={{ left: g.target!.x + '%', top: g.target!.y + '%' }}
@@ -224,12 +329,12 @@ export function Rewards({
               ? '第二拍 · 招降'
               : '第三拍 · 捷报'}
         </span>
-        <button className="sub" onClick={next}>
+        {beat === 'table' && g.dynasty ? <small>请逐一决定俘将去留</small> : <button className="sub" onClick={next}>
           {r.stamped ? '返回沙盘' : round ? '结算本轮 · 返回沙盘' : beat === 'table' ? '快进 · 礼遇放归' : beat === 'honors'
             ? r.captive && !r.dealt ? '前往帐前招降' : '查看疆域战报'
             : '返回沙盘'}{' '}
           <Icon name="next" size={14} />
-        </button>
+        </button>}
       </footer>
     </main>
   )

@@ -25,7 +25,7 @@ export function disposeTree(root: T.Object3D) {
   for (const texture of textures) texture.dispose()
 }
 
-function bannerMaterial(side: Side, surname?: string) {
+export function bannerMaterial(side: Side, surname?: string) {
   const canvas = document.createElement('canvas')
   canvas.width = 192
   canvas.height = 238

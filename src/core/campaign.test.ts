@@ -496,7 +496,7 @@ describe('正式战役的求贤、兵额和铁壁', () => {
     const g = new Campaign(207, true)
     g.advanceTurn()
     g.formation.starters[3] = 'chen-dao'
-    g.formation.lanes[3] = 'top'
+    g.formation.lanes = ['bot', 'bot', 'mid', 'top', 'bot']
     g.formation.reserves = [null, null, null]
     const battle = play(g)
     expect(battle.winner).toBe('wei')
@@ -504,19 +504,20 @@ describe('正式战役的求贤、兵额和铁壁', () => {
     const result = g.settleThreeLane()!
     const record = g.garrisonOf(city)!
     expect(record.units['cao-cao']).toMatchObject({ captured: true, troops: 0 })
-    expect(record.units['cao-ren']).toMatchObject({ injuredUntil: 6 })
-    expect(record.units['cao-ren'].troops).toBeGreaterThan(0)
-    expect(g.defenderPlan(city, true).map(({ id }) => id)).not.toContain('cao-ren')
+    expect(record.units['xu-chu']).toMatchObject({ injuredUntil: 6 })
+    expect(record.units['xu-chu'].troops).toBeGreaterThan(0)
+    expect(g.defenderPlan(city, true).map(({ id }) => id)).not.toContain('xu-chu')
     expect(g.stamp()).toBe(true)
     const resumed = reload(g)
     const wan = resumed.cities.find(({ id }) => id === 'wan')!
     for (let i = 0; i < 3; i++) resumed.advanceTurn()
-    expect(resumed.defenderPlan(wan, true).map(({ id }) => id)).toContain('cao-ren')
+    expect(resumed.defenderPlan(wan, true).map(({ id }) => id)).toContain('xu-chu')
     expect(resumed.defenderPlan(wan, true).map(({ id }) => id)).not.toContain('cao-cao')
     expect(resumed.garrisonOf(wan)?.units['cao-cao']).toEqual(record.units['cao-cao'])
     expect(g.result).toBe(result)
 
     const conquer = new Campaign(207, true)
+    conquer.formation.relief = { seat: 0, lane: 'bot' }
     expect(play(conquer).winner).toBe('shu')
     const won = conquer.settleThreeLane()!
     const target = conquer.target!

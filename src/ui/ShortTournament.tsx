@@ -9,7 +9,7 @@ export function ShortTournament({ campaign, changed, openCamp }: {
   const cup = campaign.tournament
   const next = campaign.nextTournamentRound
   const due = next?.turn === campaign.turn
-  const schedule = tournamentSchedule(cup?.enrolled ?? campaign.turn)
+  const schedule = tournamentSchedule(cup?.enrolled ?? campaign.turn, campaign.northLord)
   return <section className="panel short-cup" aria-label="荆襄短届演武">
     <div className="panelhead"><h2><Icon name="flag" size={17} />荆襄短届演武</h2>
       <small>{cup?.finish ? `${TOURNAMENT_FINISH[cup.finish]} · 已领 ${cup.silverAwarded} 银` : cup ? `第 ${campaign.turn} 旬 · 已报名` : '本战役可报名一届'}</small>

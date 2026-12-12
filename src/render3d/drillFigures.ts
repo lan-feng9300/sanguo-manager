@@ -34,13 +34,16 @@ export class Figures {
     return part
   }
 
-  bake(scene: T.Scene) {
-    const material = new T.MeshStandardMaterial({ roughness: .76, flatShading: true })
+  bake(scene: T.Object3D, castShadow = true) {
+    const material = new T.MeshStandardMaterial({
+      roughness: castShadow ? .76 : .6, metalness: castShadow ? 0 : .08, flatShading: castShadow,
+    })
     this.parts.forEach((group, shape) => {
       const mesh = new T.InstancedMesh(shape, material, group.length)
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
       mesh.frustumCulled = false
-      mesh.castShadow = true
+      mesh.castShadow = castShadow
+      mesh.receiveShadow = !castShadow
       group.forEach(({ tint }, i) => mesh.setColorAt(i, tint))
       this.draws.push({ mesh, joints: group.map(g => g.part) })
       scene.add(mesh)
@@ -65,9 +68,11 @@ export class Figures {
   }
 }
 
-export function horse(f: Figures, root: T.Object3D, leader: boolean, i: number) {
-  const coat = leader ? 0xf1eee1 : [0x643727, 0x984d29, 0x44302b][i % 3]
-  const mane = leader ? 0xb2a994 : 0x261a17
+export type Regalia = { coat: number; cloth: number; armour: number }
+
+export function horse(f: Figures, root: T.Object3D, leader: boolean, i: number, colors?: Regalia) {
+  const coat = colors?.coat ?? (leader ? 0xf1eee1 : [0x643727, 0x984d29, 0x44302b][i % 3])
+  const mane = leader && (!colors || colors.coat === 0xf1eee1) ? 0xb2a994 : 0x261a17
   const barrel = f.joint(root, 0, 1.15)
   const p = f.part.bind(f)
   p(barrel, 'ball', coat, 0, 0, 0, .71, .77, 1.69)
@@ -81,13 +86,23 @@ export function horse(f: Figures, root: T.Object3D, leader: boolean, i: number) 
   p(neck, 'ball', 0x68534a, 0, .43, .76, .29, .2, .23)
   const tail = f.joint(barrel, 0, .18, -.88)
   p(tail, 'ball', mane, 0, -.38, 0, .21, 1, .23)
-  p(barrel, 'ball', emerald, 0, .23, -.08, .8, .45, .86)
+  p(barrel, 'ball', colors?.cloth ?? emerald, 0, .23, -.08, .8, .45, .86)
   p(barrel, 'ball', leather, 0, .36, -.08, .67, .24, .6)
   const legs: { thigh: T.Object3D; shin: T.Object3D; front: number; phase: number }[] = []
   for (const side of [-1, 1]) {
     p(neck, 'cone', coat, side * .11, .96, .32, .13, .27, .14, .12)
     p(neck, 'ball', charcoal, side * .163, .73, .51, .044, .055, .068)
     p(neck, 'box', leather, side * .16, .71, .4, .05, .43, .048, .61)
+    if (colors) {
+      // Cloth over the flanks, gilded harness studs and a dark mane.
+      p(barrel, 'box', colors.cloth, side * .337, .025, -.17, .067, .62, .72, -.09)
+      p(barrel, 'box', trim, side * .374, -.243, -.142, .017, .043, .7, -.09)
+      p(barrel, 'ball', trim, side * .365, .085, -.36, .07, .183, .177)
+      p(barrel, 'tube', leather, side * .281, .045, .577, .077, .88, .096, -.29)
+      p(barrel, 'ball', trim, side * .315, .091, .602, .07, .122, .101)
+      p(neck, 'ball', trim, side * .177, .589, .577, .083, .112, .1)
+      p(neck, 'ball', mane, side * .106, .61, .12, .116, .73, .15, .57)
+    }
     p(barrel, 'box', trim, side * .376, .19, -.05, .035, .38, .058)
     p(barrel, 'box', leather, side * .20, .54, .61, .025, .028, 1.08, .07)
     for (const front of [-1, 1]) {
@@ -99,24 +114,24 @@ export function horse(f: Figures, root: T.Object3D, leader: boolean, i: number) 
       legs.push({ thigh, shin, front, phase: side * front > 0 ? Math.PI : 0 })
     }
   }
-  return (u: number) => {
+  return (u: number, stride = 1) => {
     // Diagonal pairs alternate in a trot. The softer fetlock flexes on the swing.
-    barrel.position.y = 1.117 + .063 * cos(2 * u)
-    neck.rotation.x = .084 * sin(2 * u)
+    barrel.position.y = 1.117 + stride * .063 * cos(2 * u)
+    neck.rotation.x = (.035 + stride * .049) * sin(2 * u)
     tail.rotation.set(.69 + .14 * sin(2 * u), 0, .23 * sin(u))
     for (const { thigh, shin, front, phase } of legs) {
       const angle = u + phase, lift = Math.max(0, -cos(angle))
-      shin.rotation.x = front * (.12 + 1.04 * lift)
-      thigh.rotation.x = -.43 * sin(angle) - shin.rotation.x * .52
+      shin.rotation.x = front * (.12 + stride * 1.04 * lift)
+      thigh.rotation.x = -.43 * stride * sin(angle) - shin.rotation.x * .52
     }
   }
 }
 
-export function soldier(f: Figures, root: T.Object3D, drill: Exercise, leader: boolean, name = '', archer = false) {
+export function soldier(f: Figures, root: T.Object3D, drill: Exercise, leader: boolean, name = '', archer = false, colors?: Regalia) {
   const riding = drill === 'mobility', sitting = riding || drill === 'recovery'
-  const cloth = leader ? ({ 张飞: red, 关羽: 0x1a7044, 赵云: emerald, 黄忠: 0xb67a30 } as Record<string, number>)[name] ?? 0x1c4964
-    : drill === 'protection' ? 0x953225 : 0x295147
-  const metal = leader ? name === '张飞' ? 0x48414a : 0xb1c1c3 : iron
+  const cloth = colors?.cloth ?? (leader ? ({ 张飞: red, 关羽: 0x1a7044, 赵云: emerald, 黄忠: 0xb67a30 } as Record<string, number>)[name] ?? 0x1c4964
+    : drill === 'protection' ? 0x953225 : 0x295147)
+  const metal = colors?.armour ?? (leader ? name === '张飞' ? 0x48414a : 0xb1c1c3 : iron)
   const p = f.part.bind(f)
   const hip = f.joint(root, 0, .87)
   const body = f.joint(hip)
@@ -139,10 +154,26 @@ export function soldier(f: Figures, root: T.Object3D, drill: Exercise, leader: b
   }
   for (const s of [-1, 1]) {
     p(head, 'box', charcoal, .072 * s, .016, .154, .066, .021, .02)
+    if (colors) {
+      p(head, 'skirt', metal, s * .145, -.094, -.062, .129, .286, .284, .19)
+      p(head, 'tube', trim, s * .146, -.213, -.089, .146, .03, .288, .19)
+      p(head, 'box', charcoal, s * .064, .052, .16, .087, .024, .021).rotation.z = s * .27
+    }
     p(head, 'box', metal, .161 * s, -.006, -.037, .051, .245, .197)
   }
   const cloak = f.joint(body, 0, .55, -.16)
-  if (leader && drill !== 'recovery') {
+  const folds: T.Object3D[] = []
+  if (colors && riding) {
+    // Overlapping folds that fan out from the shoulder with the horse's gait.
+    for (let i = -2; i <= 2; i++) {
+      const panel = f.joint(cloak, i * .103)
+      const len = 1.24 - .068 * Math.abs(i)
+      const tint = i % 2 ? new T.Color(cloth).multiplyScalar(.68).getHex() : cloth
+      p(panel, 'skirt', tint, 0, -len * .5, 0, .251, len, .105)
+      p(panel, 'box', trim, 0, -len + .066, -.036, .218, .034, .027)
+      folds.push(panel)
+    }
+  } else if (leader && drill !== 'recovery') {
     p(cloak, 'skirt', cloth, 0, -.5, 0, .75, 1.06, .15)
     p(cloak, 'box', trim, 0, -.97, -.077, .61, .03, .025)
   }
@@ -163,6 +194,11 @@ export function soldier(f: Figures, root: T.Object3D, drill: Exercise, leader: b
     p(arm, 'tube', cloth, 0, -.166, 0, .174, .325, .175)
     p(arm, 'ball', metal, 0, -.02, 0, .269, .226, .321)
     p(arm, 'tube', leader ? trim : charcoal, 0, -.087, 0, .247, .035, .258)
+    if (colors) {
+      for (let row = 0; row < 3; row++) {
+        p(arm, 'skirt', row === 2 ? trim : metal, 0, -.074 - row * .057, 0, .307 - row * .016, .074, .31, -.21)
+      }
+    }
     const elbow = f.joint(arm, 0, -.294)
     p(elbow, 'skirt', leather, 0, -.145, 0, .151, .29, .15)
     p(elbow, 'ball', face, 0, -.324, 0, .145, .179, .16)
@@ -179,16 +215,21 @@ export function soldier(f: Figures, root: T.Object3D, drill: Exercise, leader: b
   if (archer && drill === 'siege') {
     for (const side of [-1, 1]) p(guard, 'tube', leather, 0, side * .335, -.08, .047, .72, .047, -side * .35)
   }
-  return (u: number, cycle: number, stride: number) => {
+  return (u: number, cycle: number, stride: number, lunge = 0) => {
     const run = drill === 'endurance' || drill === 'siege' && !archer
     const brace = Math.max(0, Math.min(1, 1.4 * sin(cycle)))
     const raise = drill === 'protection' ? brace : 0
-    hip.position.y = riding ? 1.54 + .05 * cos(2 * u) : sitting ? .49 :
+    hip.position.y = riding ? 1.54 + stride * .05 * cos(2 * u) : sitting ? .49 :
       .855 - .115 * raise + (run ? .053 * stride * cos(2 * u) : .009 * sin(cycle))
-    body.rotation.x = riding ? .174 + .068 * sin(2 * u) : sitting ? .14 + .08 * sin(cycle) : .16 * stride + .08 * raise
+    body.rotation.x = riding ? .09 + stride * (.084 + .068 * sin(2 * u)) + .26 * lunge : sitting ? .14 + .08 * sin(cycle) : .16 * stride + .08 * raise
     head.rotation.y = .164 * sin(cycle)
     if (drill === 'composure') head.rotation.y = .61 * Math.tanh(4 * sin(cycle))
-    cloak.rotation.x = .36 + (riding ? .89 : .5 * stride) + .117 * sin(2 * u)
+    cloak.rotation.x = .36 + (riding ? .5 + .39 * stride : .5 * stride) + .117 * sin(2 * u)
+    for (let index = 0; index < folds.length; index++) {
+      const fold = folds[index]
+      fold.rotation.x = .105 * sin(cycle * 2.8 + index * .73) + .04 * sin(u * 2 + index)
+      fold.rotation.z = (index - 2) * .091 + .064 * cos(cycle * 1.32)
+    }
     guard.position.y = .121 + .255 * raise + (archer ? .317 : 0)
     guard.rotation.x = -.415 * raise
     for (const { thigh, shin, s } of legs) {
@@ -200,6 +241,7 @@ export function soldier(f: Figures, root: T.Object3D, drill: Exercise, leader: b
       elbow.rotation.x = sitting ? -1.1 : run ? -1.42 : -.53
       arm.rotation.x = run ? s * .67 * stride * sin(u) : -.16
       arm.rotation.z = s * .12
+      if (riding && s === 1) arm.rotation.x -= lunge * .96
       if (drill === 'protection') arm.rotation.x = -.56 - .62 * raise
       if (drill === 'composure') arm.rotation.z += s * 1.37 * brace
       if (archer && drill === 'siege') {

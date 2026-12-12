@@ -8,10 +8,15 @@ export type Highlight = {
 }
 export type Pose = [x: number, z: number, heading: number, troops: number, morale: number,
   state: SquadState, movement: number, lane: Lane, order: Stance, shield: number]
-export type FieldSample = { tick: number; poses: Pose[]; zones: SpellZone[] }
+export type FieldSample = {
+  tick: number; poses: Pose[]; zones: SpellZone[]
+  // Signed top / mid / bottom progression. Absent in older recordings.
+  progress?: number[]
+}
 export type Cue = { tick: number; event: BattleEvent }
 export type CareerClip = Highlight & {
   id: string; owner: string; city: string; turn: number; won: boolean
+  friendlyName?: string; enemyName?: string
   officers: Officer[]; samples: FieldSample[]; cues: Cue[]
 }
 
@@ -31,6 +36,7 @@ function officerData({ id, name, stars, side, role, arm, maxTroops, lane, offset
 
 function sample(game: ThreeLaneBattle): FieldSample {
   return {
+    progress: game.objective ? (game.decision?.objective?.lanes ?? game.objectiveLines()).map(line => Math.trunc(line.progress)) : undefined,
     tick: game.tick, zones: game.zones.map(zone => ({ ...zone })),
     poses: game.squads.map(s => [
       round(s.x), round(s.z), round(Math.atan2(s.heading.z, s.heading.x)), Math.round(s.troops), round(s.morale),
@@ -181,6 +187,7 @@ export class RecordedBattle extends ThreeLaneBattle {
       const first = Math.max(0, this.frames.findIndex(f => f.tick > start) - 1)
       const last = this.frames.findIndex(f => f.tick >= end)
       return { ...c, id: matchId + '-' + i, owner: careerKey(actor.id, actor.name), turn, city: this.city,
+        friendlyName: this.friendlyName, enemyName: this.enemyName,
         won: this.winner === 'shu', officers: this.officers, samples: this.frames.slice(first, last + 1),
         cues: this.cues.filter(cue => cue.tick >= start && cue.tick <= end) }
     })

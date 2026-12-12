@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && tsc -p tsconfig.core.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "playtest:visuals": "node scripts/playtest-battle-visuals.mjs",
     "playtest:battle3d": "node scripts/playtest-battle3d.mjs",
     "playtest:milestone2": "node scripts/playtest-milestone2.mjs",
     "playtest:milestone3": "node scripts/playtest-milestone3.mjs",

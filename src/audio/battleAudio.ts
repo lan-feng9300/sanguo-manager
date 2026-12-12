@@ -12,7 +12,7 @@ export class BattleAudio {
   private readonly lastPlayed = new Map<string, number>()
   private mix?: Mix
   private generation = 0
-  private pursuing = false
+  private intensity = 0
   private alternateSteel = false
   private priority = 0
   private priorityUntil = 0
@@ -70,7 +70,8 @@ export class BattleAudio {
     this.voices.add(voice)
     if (key) {
       this.loops.set(key, voice)
-      gain.gain.setTargetAtTime(key === 'drum' && this.pursuing ? 0.58 : volume, context.currentTime, 0.32)
+      if (key === 'drum') this.score(voice)
+      else gain.gain.setTargetAtTime(volume, context.currentTime, .32)
     }
     source.start(start, 0, duration)
   }
@@ -156,6 +157,9 @@ export class BattleAudio {
       case 'flank':
         this.cue('shout', 0.4, 4.5, event.at)
         break
+      case 'objective':
+        if (event.phase === 'flag') this.cue('gong', .58, .5, undefined, 1.9, 'feature')
+        break
       case 'pursuit':
         this.foreground(3, 1.1)
         this.cue('shout', 0.44, 4.5, event.at)
@@ -173,12 +177,19 @@ export class BattleAudio {
     }
   }
 
-  update(game: ThreeLaneBattle) {
+  private score(drum: Voice) {
+    const now = drum.source.context.currentTime
+    drum.gain.gain.setTargetAtTime(.4 + .06 * this.intensity, now, .38)
+    drum.source.playbackRate.setTargetAtTime(1 + .052 * this.intensity, now, .6)
+  }
+
+  update(game: ThreeLaneBattle, pressure?: 'siege' | 'critical') {
     if (!this.mix) return
-    const pursuing = !!game.pursuit && !game.winner
-    if (this.pursuing !== pursuing) {
-      this.pursuing = pursuing
-      this.loops.get('drum')?.gain.gain.setTargetAtTime(pursuing ? 0.58 : 0.4, this.mix.context.currentTime, 0.68)
+    const intensity = game.winner ? 0 : game.pursuit ? 3 : pressure === 'critical' ? 2 : pressure === 'siege' ? 1 : 0
+    if (this.intensity !== intensity) {
+      this.intensity = intensity
+      const drum = this.loops.get('drum')
+      if (drum) this.score(drum)
     }
     for (const key of this.loops.keys()) {
       if (key.startsWith('fire-') && !game.zones.some((zone) => key === 'fire-' + zone.id)) this.fade(key, 0.58)
@@ -188,7 +199,8 @@ export class BattleAudio {
   reset() {
     this.generation++
     this.priority = this.priorityUntil = 0
-    this.pursuing = this.alternateSteel = false
+    this.intensity = 0
+    this.alternateSteel = false
     this.loops.clear()
     this.lastPlayed.clear()
     for (const voice of this.voices) voice.source.stop()

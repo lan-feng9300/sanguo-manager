@@ -183,4 +183,3 @@ describe('新生涯库银', () => {
     balanced(restored.dynasty!.season.finance)
   })
 })
-

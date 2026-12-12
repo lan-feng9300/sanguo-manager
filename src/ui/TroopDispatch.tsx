@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Campaign } from '../core/campaign'
 import type { CampFormation } from '../core/campFormation'
-import { EXPEDITION_TARGET_PRICING } from '../core/economy'
 import type { City } from '../core/model'
 import { ARM_LABELS, summarizeForce } from '../core/opponentIntel'
 import type { Arm, Officer } from '../core/threeLaneBattle'
@@ -9,6 +8,7 @@ import { allocationRange, distribute, scaleAllocation, type TroopAllocation } fr
 import { Icon } from './Art'
 import { CampFace, CampName } from './CampFace'
 import './troopDispatch.css'
+import { grainShortage, MarchBudget } from './MarchBudget'
 
 const format = (amount: number) => amount.toLocaleString('zh-CN')
 const arms = Object.keys(ARM_LABELS) as Arm[]
@@ -17,6 +17,7 @@ type Props = {
   origin: City
   target: City
   muster: ReturnType<Campaign['musterThreeLane']>
+  changed: () => void
   apply: (deployment: CampFormation['deployment']) => void
 }
 
@@ -32,7 +33,7 @@ export function TroopDispatch(props: Props) {
   </>
 }
 
-function DispatchEditor({ campaign, origin, target, muster, apply, close }: Props & { close: () => void }) {
+function DispatchEditor({ campaign, origin, target, muster, apply, changed, close }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => { dialog.current?.showModal() }, [])
   const { capacity, regular, minimum } = muster
@@ -50,14 +51,15 @@ function DispatchEditor({ campaign, origin, target, muster, apply, close }: Prop
     originId: origin.id, troops: amount, ...(split && valid && { allocation: scaleAllocation(split, amount) }),
   }
   const { starters, reserves } = campaign.formation
-  const preview = valid ? campaign.musterThreeLane([...starters, ...reserves], origin, true, campaign.turn, { deployment }) : muster
-  const silver = campaign.quoteExpeditionCost(preview.committed, EXPEDITION_TARGET_PRICING[target.id])
+  const preview = valid ? campaign.musterThreeLane([...starters, ...reserves], origin, true, campaign.turn, { deployment }, target.id) : muster
+  const budget = campaign.budgetFor(preview.committed, target.id)
   const force = summarizeForce(preview.officers, campaign.expeditionMorale, preview.stamina)
   const percentages = distribute(100, arms.map(arm => force.arms[arm]))
   const enemy = target.owner !== 'shu' && summarizeForce(campaign.defenderPlan(target, true), campaign.expeditionMorale)
   const warning = !valid ? '请输入 ' + format(minimum) + ' 至 ' + format(capacity) + ' 之间的整数'
-    : invalid || (preview.supply > campaign.grain ? '军粮不足，现有军粮可供 ' + format(campaign.suppliedTroops) + ' 人出征'
-    : silver > campaign.silver ? '库银不足，还差 ' + format(silver - campaign.silver) + ' 银' : '')
+    : invalid || (campaign.dynasty ? (budget.affordable ? '' : grainShortage(campaign, budget))
+    : preview.supply > campaign.grain ? '军粮不足，现有军粮可供 ' + format(campaign.suppliedTroops) + ' 人出征'
+    : budget.cost > campaign.silver ? '库银不足，还差 ' + format(budget.cost - campaign.silver) + ' 银' : '')
   const stale = !muster.custom && muster.manual && campaign.formation.deployment?.allocation
 
   function adjustTotal(value?: string) {
@@ -89,7 +91,8 @@ function DispatchEditor({ campaign, origin, target, muster, apply, close }: Prop
     </div>
   }
 
-  return <dialog className="dispatch-panel" aria-label="调配出征兵力" ref={dialog} onClose={close}>
+  return <dialog className="dispatch-panel" aria-label="调配出征兵力" ref={dialog}
+    onClose={event => { if (event.target === event.currentTarget) close() }}>
     <form onSubmit={event => {
       event.preventDefault()
       if (warning) return
@@ -117,12 +120,18 @@ function DispatchEditor({ campaign, origin, target, muster, apply, close }: Prop
             onClick={() => adjustTotal(String(capacity))}>最大</button>
         </div>
       </div>
-      <div className="dispatch-summary" aria-live="polite">
+      <div className="dispatch-summary" aria-live="polite" data-dynasty={campaign.dynasty?.lord}>
         <span>城内留守<b>{valid ? format(origin.soldiers - amount) : '—'} 人</b></span>
-        <span>消耗军粮{campaign.supplyPercent < 100 && ' −15%'}<b>{valid ? format(preview.supply) : '—'} 石</b></span>
-        <span>出征军费<b>{valid ? format(silver) : '—'} 银</b></span>
+        <span>{budget.extraGrain ? '军粮合计' : '消耗军粮' + (campaign.supplyPercent < 100 ? ' −15%' : '')}<b>{valid ? format(budget.grain) : '—'} 石</b></span>
+        <span>出征军费<b>{valid ? format(budget.cost) : '—'} 银</b></span>
+        {campaign.dynasty && <>
+          <span>城池已抵<b>{valid ? format(budget.aid) : '—'} 银</b></span>
+          <span>付军费后<b>{valid ? format(budget.cash) : '—'} 银</b></span>
+        </>}
         <span>综合战力<b>{valid ? format(Math.round(force.team.score)) : '—'}</b></span>
       </div>
+      {campaign.dynasty && valid && <MarchBudget g={campaign} target={target} quote={budget} muster={preview}
+        changed={changed} adjust={count => adjustTotal(String(count))} />}
       <div className="dispatch-method">
         <strong>{split ? '自定义分兵' : '按所部比例'}</strong>
         <span>{stale && !split ? '出阵名单或配兵已变，已按所部比例重分。' : '调一项，其余未锁定的队伍按比例分摊。每队至少 1 人。'}</span>

@@ -8,6 +8,7 @@ import { heroStars, type Hero } from '../core/model'
 import { Icon } from './Art'
 import type { Mode } from './campaignSaves'
 import { TalentCard } from './TalentCard'
+import { FinanceReport } from './Budget'
 import './dynasty.css'
 
 const kinds = Object.keys(VISITS) as Visit[]
@@ -18,8 +19,9 @@ export function DynastyActions({ g, visit, switchTo }: {
 }) {
   const d = g.dynasty!
   const book = useRef<HTMLDialogElement>(null)
-  const review = d.review
-  const newSeason = review && (g.turn - 1) % SEASON_LENGTH === 0
+  const [current, setCurrent] = useState(false)
+  const review = current ? undefined : d.review
+  const newSeason = d.review && (g.turn - 1) % SEASON_LENGTH === 0
   const record = review ?? d.season
   return <div className="dynasty-actions">
     <span title={LORDS[d.lord].title + ' · ' + LORDS[d.lord].effect}><Icon name="crown" size={16} />声望 <b>{d.fame}</b></span>
@@ -32,14 +34,18 @@ export function DynastyActions({ g, visit, switchTo }: {
     </button>
     <button type="button" className="textbtn" onClick={() => switchTo('classic')}>原版战役</button>
     <button type="button" className="textbtn" onClick={() => switchTo('opening')}>重开新生涯</button>
-    <dialog ref={book} className="dynasty-dialog season-review" aria-labelledby="season-title">
+    <dialog ref={book} className="dynasty-dialog season-review" aria-labelledby="season-title" onClose={() => setCurrent(false)}>
       <div className="chapter"><i />{d.lord}军 <span>·</span> 新野纪事</div>
+      {d.review && <button type="button" className="textbtn season-switch" onClick={() => setCurrent(!current)}>
+        {current ? '查看上季' : '查看本季'}
+      </button>}
       <h2 id="season-title">第 {review?.season ?? seasonAt(g.turn)} 赛季{review ? '回顾' : '进行中'}</h2>
       <p>{d.lord} · {LORDS[d.lord].title}　{LORDS[d.lord].effect}</p>
       <div className="season-totals">
         <span>出战 <b>{record.battles}</b></span><span>获胜 <b>{record.wins}</b></span>
         <span>寻访签入 <b>{record.signings}</b></span><span>招降 <b>{record.recruits}</b></span>
       </div>
+      {record.finance && <FinanceReport key={review?.season ?? 'current'} finance={record.finance} season={review ? 'previous' : 'current'} />}
       {review ? <>
         <dl>
           <dt>当季首功</dt><dd>{review.mvp}</dd>

@@ -1,0 +1,137 @@
+.resources button.treasury {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+  padding: 2px 0;
+  border: 0;
+  line-height: 1.4;
+}
+.treasury b, .finance-report b { color: #f4d599; }
+.resources .treasury em { color: #d5c29c; }
+.resources .treasury-book { white-space: normal; }
+.resources .treasury-book button { padding-inline: 14px; }
+.reservation-warning[role=status] { display: block; color: #ffb792; }
+.budget-lines {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 16px;
+  padding-block: 12px;
+  margin-block: 14px;
+  border-block: 1px solid #7a5d37;
+  color: #dbc7a6;
+}
+.budget-lines dd { margin: 0; color: #ffdb97; text-align: right; font-weight: bold; }
+.camp-shell .dynasty-dialog { font: 15px/1.55 var(--camp-serif); white-space: normal; overscroll-behavior: contain; }
+.camp-shell .dynasty-dialog p { margin-top: 10px; line-height: 1.55; color: #decfb2; font-size: 14px; }
+.camp-shell .dynasty-dialog footer { flex-wrap: wrap; padding: 0; margin-top: 18px; }
+.camp-shell .dynasty-dialog footer button { padding: 6px 14px; }
+.camp-shell .grain-confirm b { color: #ffb38a; }
+.camp-shell .grain-confirm .gold { color: #2e1d0c; font-weight: bold; }
+
+main.camp-shell:has(> .march-budget) { grid-template-rows: auto auto minmax(0, 1fr); }
+.march-budget, .march-quote, .march-advice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px clamp(10px, 1.1vw, 20px);
+}
+.march-budget {
+  padding: 5px clamp(20px, 2.35vw, 42px);
+  border-bottom: 1px solid #796343;
+  color: #ddc8a4;
+  background: #191710;
+  font-size: 15px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.march-budget b { color: #ffdb98; }
+.march-advice { flex: 1 1 240px; gap: 3px 12px; font-size: 14px; }
+.march-advice b { color: #bed99f; }
+.march-advice strong { color: #ffb38a; }
+.march-budget select, .camp-shell .march-budget > button, .march-advice .budget-reduce {
+  padding: 3px 8px;
+  border: 1px solid #947647;
+  border-radius: 2px;
+  background: #30261b;
+  color: #f8dc9c;
+  font-size: 14px;
+  cursor: pointer;
+}
+.camp-shell .march-budget > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding-inline: 4px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.march-advice .budget-reduce { color: #cde2ac; border-color: #778f5e; background: #263123; }
+.dispatch-panel .march-budget { padding: 5px 10px; gap: 5px 10px; }
+.dispatch-summary[data-dynasty] { grid-template-columns: repeat(6, 1fr); }
+.march-budget .march-book { width: min(94vw, 505px); }
+
+.dynasty-dialog.season-review { width: min(94vw, 560px); }
+.season-review .season-switch { float: right; }
+.finance-report {
+  background: #282219;
+  padding: 9px 14px;
+  color: #d8c4a1;
+  font-size: 14px;
+  border-bottom: 1px solid #84673f;
+}
+.spoils > .finance-report { margin-bottom: 10px; border: 1px solid #84673f; }
+.season-review .finance-report { padding-inline: 0; background: transparent; font-size: 13px; }
+.finance-report summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+}
+.finance-report summary::-webkit-details-marker { display: none; }
+.finance-report summary span:last-child { margin-left: auto; color: #ebcf99; }
+.finance-report summary span:last-child::after { content: ' ▾'; }
+.finance-report[open] summary span:last-child::after { content: ' ▴'; }
+.finance-report b[data-loss=true] { color: #ffb999; }
+.finance-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 4px 20px;
+  border-top: 1px solid #665439;
+  padding-block: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.finance-items span { display: flex; justify-content: space-between; }
+.battle-payment, .captive-reservation {
+  color: #f6d696;
+  background: #372d1d;
+  padding: 8px 16px;
+  font-size: 13px;
+}
+.captive-reservation { margin-top: 10px; border-left: 2px solid #bf9a65; }
+@media (min-width: 861px) and (max-height: 760px) {
+  .camp-shell:has(> .march-budget) .camp-header { min-height: 72px; padding-block: 6px; }
+  .camp-shell:has(> .march-budget) .camp-body { padding-block: 10px; }
+  .march-budget { padding-block: 4px; }
+  .dispatch-panel:has(.march-budget) .dispatch-method { margin-block: 5px; }
+  .march-budget .march-book { padding-block: 20px; }
+  main.spoils.seal:has(> .finance-report[open]) { padding-top: 14px; }
+  .spoils.seal:has(> .finance-report[open]) .spoils-heading { margin-bottom: 10px; }
+  .spoils.seal:has(> .finance-report[open]) h1 { font-size: 34px; }
+}
+@media (max-width: 1040px) {
+  .march-budget { padding-inline: 12px; font-size: 14px; }
+  .march-budget .march-advice { font-size: 13px; }
+}
+@media (max-width: 680px) {
+  .dispatch-summary[data-dynasty] { grid-template-columns: repeat(3, 1fr); }
+  .march-quote { width: 100%; font-size: 13px; }
+  .march-advice { order: 1; width: 100%; }
+  .march-advice:empty { display: none; }
+  .resources .treasury em { font-size: 11px; }
+  .finance-report summary { gap: 3px 10px; }
+  .season-review .season-switch { float: none; }
+}

@@ -2,6 +2,7 @@ import type { Campaign } from '../core/campaign'
 import { defenderDoctrine } from '../core/rehearsalOpponents'
 import { TOURNAMENT_FINISH, tournamentSchedule } from '../core/shortTournament'
 import { Icon } from './Art'
+import { FinanceReport } from './Budget'
 
 export function ShortTournament({ campaign, changed, openCamp }: {
   campaign: Campaign; changed: () => void; openCamp: () => void
@@ -14,6 +15,8 @@ export function ShortTournament({ campaign, changed, openCamp }: {
     <div className="panelhead"><h2><Icon name="flag" size={17} />荆襄短届演武</h2>
       <small>{cup?.finish ? `${TOURNAMENT_FINISH[cup.finish]} · 已领 ${cup.silverAwarded} 银` : cup ? `第 ${campaign.turn} 旬 · 已报名` : '本战役可报名一届'}</small>
     </div>
+    {campaign.dynasty && campaign.result?.tournamentRound !== undefined && campaign.result.stamped &&
+      campaign.result.finance && <FinanceReport finance={campaign.result.finance} tournament />}
     <ol>{schedule.map(({ name, turn, city }, index) => {
       const result = cup?.results[index]
       return <li key={name} aria-current={next?.city.id === city.id ? 'step' : undefined}>

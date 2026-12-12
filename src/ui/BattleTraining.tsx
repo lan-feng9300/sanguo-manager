@@ -9,6 +9,7 @@ import { TrainingYard } from './TrainingYard'
 import { DRILL_NAMES } from '../render3d/drillMotion'
 import { Icon } from './Art'
 import { CampFace } from './CampFace'
+import { ReservationWarning } from './Budget'
 import { campDutyText, conditionText } from './Expedition'
 import { playScaleTick, unlock } from '../audio/sfx'
 
@@ -168,6 +169,7 @@ export function BattleTraining({ campaign, origin, changed, back, initialOfficer
               <div className="field-training-submit">
                 <button className="gold" disabled={!!training.blocked} onClick={() => update(campaign.trainBattle(id, ability, origin))}>安排特训 · {training.cost} 银</button>
                 <span>{!assigned && training.saved > 0 && campaign.dynasty?.lord + '省 ' + training.saved + ' 银 · '}{training.blocked ?? `${training.label} · 占 1 席 ${training.duration} 旬 · 第 ${training.dueTurn} 旬归队`}</span>
+                {!training.blocked && <ReservationWarning g={campaign} cost={training.cost} />}
               </div>
             </>}
             <div className="field-training-submit training-recovery">
@@ -175,6 +177,7 @@ export function BattleTraining({ campaign, origin, changed, back, initialOfficer
               <span>{recoveryBlocked ?? `预计第 ${recovery.returnTurn} 旬归队 · 体能 ${recovery.returnStamina}%`}</span>
               {!recoveryBlocked && <small>普通休整预计第 {campaign.turn + Math.max(1, officer.injured)} 旬归队 · 体能 {Math.min(100, officer.stamina + Math.max(1, officer.injured) * REST_STAMINA)}%</small>}
               {!recoveryBlocked && recoveryConflict && <small className="training-conflict">缺席 {recoveryConflict}</small>}
+              {!recoveryBlocked && <ReservationWarning g={campaign} cost={RECOVERY_COST} />}
             </div>
             {ironWall && <p data-iron-wall={ironWall.kind === 'native' ? 'native' : ironWall.progress.learned ? 'learned' : 'training'}>
               <strong>铁壁死守</strong>{ironWall.level ? ` · ${ironWall.level} 级 · 兵力低于半数时短时减伤 ${ironWallReduction(ironWall.level)}%` :

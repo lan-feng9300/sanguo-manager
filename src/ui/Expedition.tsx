@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties, type DragEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { unlock } from '../audio/sfx'
 import { fitForCamp, type BattleHonor, type Campaign } from '../core/campaign'
 import { battleOfficerId, campAssignments, completeCamp, reassignCamp, type CampSlot } from '../core/campFormation'
@@ -14,6 +14,7 @@ import { CampFace, CampName } from './CampFace'
 import { OrderBook } from './ConditionalOrders'
 import './expedition.css'
 import { TroopDispatch } from './TroopDispatch'
+import { GrainConfirmation, MarchBudget } from './MarchBudget'
 
 const filterNames = ['全部', '猛将', '军师', '休整'] as const
 const base = { kind: 'push' } as const
@@ -114,6 +115,7 @@ export function Expedition({ campaign, city, scouting, rehearsal = false, manage
   const [rosterPage, setRosterPage] = useState<number>()
   const [pageSize, setPageSize] = useState(() => window.innerHeight < 690 ? 5 : 7)
   const [notice, setNotice] = useState('')
+  const supplement = useRef<HTMLDialogElement>(null)
   const [priorDraft, setPriorDraft] = useState<typeof draft>()
   useLayoutEffect(() => { window.scrollTo(0, 0) }, [city.id])
   useEffect(() => {
@@ -144,12 +146,15 @@ export function Expedition({ campaign, city, scouting, rehearsal = false, manage
   const lineRank = lineNeighbors.findIndex((entry) => entry.id === selectedStarter?.id)
   const advisor = draft.advisor ? campaign.campOfficer(draft.advisor) : undefined
   const origin = scouting.origin
-  const muster = origin && campaign.musterThreeLane([...draft.starters, ...draft.reserves], origin, managed, campaign.turn, cup ? {} : draft)
+  const target = scouting.target ?? city
+  const muster = origin && campaign.musterThreeLane([...draft.starters, ...draft.reserves], origin, managed, campaign.turn, cup ? {} : draft, target.id)
   const canAdjust = !cup && muster?.adjustable
   const dispatchCounts = new Map(muster?.custom ? muster.officers.map(s => [s.id, format(s.maxTroops)]) : [])
   const formation = completeCamp(draft, !managed && !Object.keys(draft.tacticalIntents).length)
   const battleFormation = formation && (managed ? { ...formation, rules: 'manager' as const } : formation)
   const battlePlan = battleFormation && campaign.planThreeLane(battleFormation, city.id)
+  const budget = campaign.dynasty && muster && (defending || target.owner !== 'shu')
+    ? battlePlan?.budget ?? campaign.budgetFor(muster.committed, target.id) : undefined
   const priorFormation = priorDraft && managed && completeCamp(priorDraft)
   const priorPlan = priorFormation ? campaign.planThreeLane({ ...priorFormation, rules: 'manager' }, city.id) : undefined
   const abilities = officer?.army && officer.army.role !== 'strategist' ? campaign.combatAbilities(officer) : undefined
@@ -168,6 +173,7 @@ export function Expedition({ campaign, city, scouting, rehearsal = false, manage
     : startCount < 5 ? '需要五名可出战的首发。'
     : !advisorCount ? '需要一名可出战的军师。'
     : reserveCount < draft.reserves.filter(Boolean).length ? '请移出休训、伤重、被俘或无兵的后营将领。'
+    : budget && !budget.affordable ? undefined // The quote shows the actual grain shortage and troop limit.
     : battlePlan && !battlePlan.canPaySilver ? '库银不足，需 ' + format(battlePlan.silverCost) + ' 银。'
     : canAdjust && muster.supply > campaign.grain ? '军粮不足，需 ' + format(muster.supply) + ' 石，可调低出征人数。'
     : !canLaunch ? '当前兵力或军粮不足，或本城暂不可出征。' : undefined
@@ -183,6 +189,11 @@ export function Expedition({ campaign, city, scouting, rehearsal = false, manage
   const lastPage = Math.max(0, Math.ceil(roster.length / pageSize) - 1)
   const initialPage = Math.max(0, Math.floor(roster.findIndex(h => h.id === initialOfficerId) / pageSize))
   const currentPage = Math.min(rosterPage ?? initialPage, lastPage)
+
+  function launch(allowGrain = false) {
+    if (battleFormation && campaign.startThreeLane(battleFormation, city.id, allowGrain)) ready()
+    else setNotice('请核对兵力、军粮和库银')
+  }
 
   function assign(id: string, slot?: CampSlot) {
     const hero = campaign.campOfficer(id)
@@ -294,22 +305,26 @@ export function Expedition({ campaign, city, scouting, rehearsal = false, manage
         <span><Icon name="flag" />全军士气 <b>{campaign.morale}</b></span>
       </div>
       <div className="camp-actions">
-        {canAdjust && origin && <TroopDispatch campaign={campaign} origin={origin} target={scouting.target ?? city}
+        {canAdjust && origin && <TroopDispatch campaign={campaign} origin={origin} target={target} changed={changed}
           muster={muster} apply={deployment => {
             setPriorDraft(draft)
             campaign.formation = { ...draft, deployment }
             setNotice('')
             changed()
           }} />}
-        <button type="button" className="camp-march" disabled={!canLaunch}
+        <button type="button" className="camp-march" disabled={!canLaunch} aria-haspopup={budget?.extraGrain ? 'dialog' : undefined}
           onClick={() => {
-            if (battleFormation && campaign.startThreeLane(battleFormation, city.id)) ready()
-            else setNotice('请核对兵力、军粮和库银')
+            if (budget?.extraGrain) supplement.current?.showModal()
+            else launch()
           }}><Icon name="sword" size={20} />{cup ? `出战${cup.name}` : (defending ? '出营守' : '出征') + city.name}</button>
         {managed && <button type="button" className="camp-training" onClick={train}><Icon name="book" />武将特训</button>}
         <button type="button" onClick={back}>返回天下</button>
       </div>
     </header>
+    {budget && muster && <MarchBudget g={campaign} target={target} muster={muster} quote={budget}
+      scouting={target.id !== city.id} changed={changed} />}
+    {budget && budget.extraGrain > 0 && canLaunch &&
+      <GrainConfirmation ref={supplement} g={campaign} quote={budget} confirm={() => launch(true)} />}
     <div className="camp-body">
       <OpponentIntel key={city.owner === 'shu' ? city.id : 'enemy'} campaign={campaign} city={city} scouting={scouting} managed={managed} muster={muster} battlePlan={battlePlan} priorPlan={priorPlan} chooseOpponent={chooseOpponent} />
       <div className={'camp-board' + (managed ? ' camp-board-managed' : '')}>
@@ -443,7 +458,7 @@ export function Expedition({ campaign, city, scouting, rehearsal = false, manage
         <div className="camp-totals">
           <span>首发 <b>{startCount}/5</b></span><span>预备队 <b>{reserveCount}/3</b></span>
           <span>军师 <b>{advisorCount}/1</b></span><span>开战士气 <b className="camp-good">{campaign.expeditionMorale}</b></span>
-          {!!battlePlan?.silverCost && <span aria-label="出征报价">出征军费 <b>{format(battlePlan.silverCost)} 银</b> · 编入 {format(battlePlan.committed)} 兵</span>}
+          {!campaign.dynasty && !!battlePlan?.silverCost && <span aria-label="出征报价">出征军费 <b>{format(battlePlan.silverCost)} 银</b> · 编入 {format(battlePlan.committed)} 兵</span>}
           {rejection && <span role="status" className="camp-rejection">{rejection}</span>}
           {managed && reserveCount > 0 && <label>失守接应 <select aria-label="预备队接应预案"
             value={draft.relief && draft.reserves[draft.relief.seat] ? draft.relief.seat + '/' + draft.relief.lane : ''}

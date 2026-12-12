@@ -17,6 +17,7 @@ import { OfficerCamp } from './OfficerCamp'
 import { activate, finishDraft, loadSlots, saveCampaign, type Mode } from './campaignSaves'
 import { Founding } from './Founding'
 import { DynastyActions, VisitHall, visitCount } from './Dynasty'
+import { ReservationWarning, Treasury } from './Budget'
 type Page = 'map' | 'scout' | 'war' | 'reward' | 'expedition' | 'training' | 'officers'
 const War = lazy(() => import('./War').then(({ War }) => ({ default: War })))
 const tabs = [
@@ -186,10 +187,8 @@ function CampaignGame({ initial, rehearsalCamp, switchTo, dynastySave, audio, to
             ))}
           </nav>
           <div className="resources">
-            <span title={dynasty ? '每旬城池收入 +' + g.turnIncome + ' 银' : '库银'}>
-              <Icon name="coin" />
-              <small>库银</small> {g.silver.toLocaleString()}{dynasty && <em className="turn-income">+{g.turnIncome}/旬</em>}
-            </span>
+            {dynasty ? <Treasury g={g} changed={refresh} /> :
+              <span title="库银"><Icon name="coin" /><small>库银</small> {g.silver.toLocaleString()}</span>}
             <span title="领地">
               <Icon name="city" />
               <small>城池</small> {g.holdings}
@@ -295,6 +294,7 @@ function CampaignGame({ initial, rehearsalCamp, switchTo, dynastySave, audio, to
               {g.result?.stamped && g.result.statistics && <button className="sub" onClick={() => setPage('reward')}>上场复盘</button>}
               {rehearsal ? <button className="sub" onClick={() => restart()}><Icon name="target" />重开演武</button> :
                 <a className="sub" href={REHEARSAL_CAMP_URL}><Icon name="target" />阵前演武</a>}
+              {dynasty?.reservation && <ReservationWarning g={g} cost={Math.min(g.silver, g.budgetFor(0, 'xin').upkeep)} />}
               <button className="sub" onClick={() => {
                 if (g.nextTournamentRound?.turn === g.turn && !window.confirm('本旬是演武赛期。休整后将缺席出局，继续休整吗？')) return
                 if (g.advanceTurn()) refresh()

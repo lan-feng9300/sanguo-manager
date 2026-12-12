@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import type { Campaign, Disposition } from '../core/campaign'
 import { heroStars, stars } from '../core/model'
 import { technique } from '../core/battle'
@@ -17,6 +17,7 @@ import { IRON_WALL_REQUIREMENTS } from '../core/battleStats'
 import { TOURNAMENT_ROUNDS } from '../core/shortTournament'
 import { CareerHighlights } from './CareerHighlights'
 import { BattleDetails } from './BattleExplanation'
+import { FinanceReport, reservationGaps, ReservationWarning } from './Budget'
 import { officerPortrait } from '../render3d/officerPortraits'
 import './theater.css'
 import './captives.css'
@@ -42,8 +43,12 @@ function CaptiveCouncil({ g, resolve, notice }: {
   const unit = captive.army
   const troops = unit && unit.role !== 'strategist' ? unit.troops : 0
   const previous = past.at(-1)
+  const reserved = d.reservation
+  const selected = reserved?.officerId === captive.id
+  const upcoming = reserved && !selected && (reserved.cityId !== g.target?.id ||
+    r.remainingCaptives?.some(h => h.id === reserved.officerId)) && g.reservationTerms(g.silver)
   return <section className="captive-council" aria-label="逐将招降" data-captive={captive.id}>
-    <TalentCard hero={captive} g={g} tag="俘将" />
+    <TalentCard hero={captive} g={g} tag={selected ? '已预留' : '俘将'} />
     <div className="captive-terms">
       <header><h2>归附条件</h2><span>第 {index} / {total} 人</span></header>
       <p>所部余兵 <b>{troops.toLocaleString('zh-CN')}</b> 人{troops > 0 && '，归附后随将入驻' + g.origin!.name}。</p>
@@ -53,7 +58,11 @@ function CaptiveCouncil({ g, resolve, notice }: {
         <Requirement label={d.lord === '刘备' && terms.required > 0 ? '声望 −20%' : '声望'} unit="声望" current={d.fame} required={terms.required} />
         <Requirement label={d.lord === '曹操' ? '安家费 −15%' : '安家费'} unit="银" current={g.silver} required={terms.cost} />
       </ul>
-      <small>{terms.eligible ? '支付安家费即可归附。' : '条件未满足，本次可礼遇放归。'}首克奖励在处置完毕后到账。</small>
+      <small>{terms.eligible ? '招降后余 ' + (g.silver - terms.cost).toLocaleString('zh-CN') + ' 银。' : '条件未满足，可礼遇放归。'}首克奖励在处置完毕后到账。</small>
+      {upcoming && <div className="captive-reservation" role="status">
+        为{reserved.name}预留 {upcoming.cost.toLocaleString('zh-CN')} 银 · {reservationGaps(g, upcoming, g.silver) || '条件已满足'}
+        {terms.eligible && <ReservationWarning g={g} cost={terms.cost} />}
+      </div>}
       <div className="captive-buttons">
         <button type="button" className="gold" disabled={!terms.eligible}
           onClick={() => resolve('recruit')}>招降入营 · 支付 {terms.cost} 银</button>
@@ -76,6 +85,7 @@ export function Rewards({
   changed: () => void
 }) {
   const r = g.result!
+  const autoReturn = useRef<number>(undefined)
   const [beat, setBeat] = useState<'honors' | 'table' | 'seal'>(() =>
     g.dynasty && !r.stamped && Object.keys(r.captiveDispositions ?? {}).length ? r.dealt ? 'seal' : 'table' : 'honors'),
     [firstConquest] = useState(() => g.dynasty && !r.stamped && r.won && !r.defense &&
@@ -137,11 +147,11 @@ export function Rewards({
       const impact = setTimeout(() => {
           if (r.won) playGongStamp()
           if (g.stamp()) changed()
-        }, 300),
-        finish = setTimeout(done, 3600)
+        }, 300)
+      autoReturn.current = window.setTimeout(done, 3600)
       return () => {
         clearTimeout(impact)
-        clearTimeout(finish)
+        clearTimeout(autoReturn.current)
       }
     }
   }, [beat, g, changed, done, r.won])
@@ -162,8 +172,16 @@ export function Rewards({
         </h1>
         {beat === 'honors' && r.highlightIds && <CareerHighlights dynasty={!!g.dynasty} ids={r.highlightIds} recent={g.recentClips} />}
       </header>
+      {g.dynasty && r.stamped && r.finance && <FinanceReport finance={r.finance} tournament={!!round}
+        onOpen={() => clearTimeout(autoReturn.current)} />}
       {beat === 'honors' ? (
         <section className="fm-honors" aria-label="全军 0 至 10 分评分">
+          {!r.stamped && r.budget && <div className="battle-payment">
+            已付军费 {r.budget.paid.toLocaleString('zh-CN')} 银
+            {r.budget.extraGrain > 0 && ' · 另补 ' + r.budget.extraGrain.toLocaleString('zh-CN') + ' 粮'}
+            {' · '}{captive ? '招降可用' : '当前库银'} {g.silver.toLocaleString('zh-CN')} 银
+            {' · '}旬末营务缺口 {r.budget.upkeep} 银
+          </div>}
           <div className="battle-explanation" aria-label="胜败复盘">
             <div className="fm-honors-header">
               {r.decision && <div className="fm-verdict">
@@ -309,7 +327,6 @@ export function Rewards({
             <span>{r.won ? r.defense ? '新野之围已解' : '克复' + r.city + ' · 驻军 ' +
               (g.dynasty ? g.target!.soldiers : r.survivors).toLocaleString() : '败军已返回大营'}</span>
             {firstConquest && g.dynasty?.lastReward && <strong>已到账 · {g.dynasty.lastReward}</strong>}
-            {g.dynasty && <span>本旬城池收入 +{g.turnIncome} 银</span>}
             {notice && <span>{notice}</span>}
           </div>}
           <div

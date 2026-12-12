@@ -3,7 +3,7 @@ import { Campaign, fitForCamp } from './campaign'
 import { completeCamp } from './campFormation'
 import { stars } from './model'
 import { ABILITIES } from './officerAbilities'
-import { RECOVERY_COST, TRAINING_COST, recoveryOutlook } from './trainingCamp'
+import { RECOVERY_COST, recoveryOutlook } from './trainingCamp'
 import type { Lane } from './threeLaneBattle'
 
 const reload = (game: Campaign) => Campaign.restore(JSON.parse(JSON.stringify(game.snapshot())))!
@@ -51,10 +51,11 @@ describe('训练营跨旬回写', () => {
     expect(game.trainBattle('missing', 'protection')).toBeUndefined()
     expect(game.recoverOfficer(zhang)).toBe(true)
     expect(game.recoverOfficer(zhang)).toBeUndefined()
-    expect(game.trainingOutlook(dao, 'protection')).toMatchObject({ amount: 6.9, limit: 92 })
+    const course = game.trainingOutlook(dao, 'protection')
+    expect(course).toMatchObject({ gain: 6.8, limit: 92, dueTurn: 4, cost: 110 })
     expect(game.trainBattle(chen, 'protection')).toBe(true)
     expect(game.trainBattle('guan-yu', 'siege')).toBeUndefined()
-    expect(game.silver).toBe(1800 - RECOVERY_COST - TRAINING_COST)
+    expect(game.silver).toBe(1800 - RECOVERY_COST - course.cost)
     expect(game.combatAbilities(dao).protection).toBe(85)
     expect(fitForCamp(dao, game.turn)).toBe(false)
     expect(game.planThreeLane(fieldPlan(game))).toBeUndefined()
@@ -63,13 +64,24 @@ describe('训练营跨旬回写', () => {
     expect(read.advanceTurn()).toBe(true)
     expect(read.campOfficer(zhang)).toMatchObject({ injured: 0, stamina: 98 })
     const returned = read.campOfficer(chen)!
-    expect(read.combatAbilities(returned).protection).toBe(91.9)
+    expect(read.campSeatsUsed).toBe(1)
+    expect(read.combatAbilities(returned).protection).toBe(85)
+    expect(fitForCamp(returned, read.turn)).toBe(false)
+    expect(read.trainBattle(chen, 'siege')).toBeUndefined()
+    expect(read.train(chen, '统御')).toBe(false)
+    read.formation.starters[3] = chen
+    expect(read.planThreeLane(fieldPlan(read))).toBeUndefined()
+    expect(read.advanceTurn()).toBe(true)
+    expect(read.advanceTurn()).toBe(true)
+    expect(read.combatAbilities(returned).protection).toBe(91.8)
     expect(fitForCamp(returned, read.turn)).toBe(true)
+    expect(read.planThreeLane(fieldPlan(read))).toBeDefined()
     expect(read.campAssignments).toEqual([])
     expect(read.advanceTurn()).toBe(true)
-    expect(reload(read).combatAbilities(returned).protection).toBe(91.9)
-    expect(read.silver).toBe(1620)
+    expect(reload(read).combatAbilities(returned).protection).toBe(91.8)
+    expect(read.silver).toBe(1590)
     expect(read.log.filter((entry) => entry.includes('完成康复'))).toHaveLength(1)
+    expect(read.log.filter((entry) => entry.includes('完成特训'))).toHaveLength(1)
   })
 
   it('疲劳与重伤预测使用实际回写，常规休整仍恢复，伤俘和费用会阻挡无效安排', () => {
@@ -102,16 +114,19 @@ describe('训练营跨旬回写', () => {
     const highCounts = elite.map((officer) => ABILITIES.filter((key) => game.combatPotential(officer)[key] >= 95).length)
     expect(Math.min(...highCounts)).toBeGreaterThanOrEqual(3)
     expect(highCounts).toContain(4)
-    expect(game.trainingOutlook(game.campOfficer('dian-wei')!, 'protection').amount).toBe(5.1)
-    game.trainBattle(chen, 'protection')
-    game.advanceTurn()
-    game.trainBattle(chen, 'protection')
-    game.advanceTurn()
+    expect(game.trainingOutlook(game.campOfficer('dian-wei')!, 'protection').gain).toBeLessThan(
+      game.trainingOutlook({ ...game.campOfficer('dian-wei')!, age: 19 }, 'protection').gain)
+    const finish = (ability: 'protection' | 'composure') => {
+      const { dueTurn } = game.trainingOutlook(dao, ability)
+      expect(game.trainBattle(chen, ability)).toBe(true)
+      while (game.turn < dueTurn) game.advanceTurn()
+    }
+    finish('protection')
+    finish('protection')
     expect(game.combatAbilities(dao).protection).toBe(92)
     expect(game.trainBattle(chen, 'protection')).toBeUndefined()
     expect(stars(dao.rating)).toBe(4)
-    game.trainBattle(chen, 'composure')
-    game.advanceTurn()
+    finish('composure')
     expect(stars(dao.rating)).toBe(5)
     expect(game.ironWallStatus(dao)).toMatchObject({ kind: 'practice', progress: { coveredRounds: 0 } })
     expect(reload(game).campOfficer(chen)).toMatchObject({ rating: dao.rating, nativeIronWall: false })
@@ -133,11 +148,27 @@ describe('训练营跨旬回写', () => {
     expect(restored).toMatchObject({ age: 26, rating: 59, nativeIronWall: false, ironWall: { learned: true } })
     expect(read.combatAbilities(restored).protection).toBe(100)
     expect(read.combatPotential(restored).protection).toBe(100)
-    expect(read.ironWallStatus(read.campOfficer('dian-wei')!)).toEqual({ kind: 'native' })
+    expect(read.ironWallStatus(read.campOfficer('dian-wei')!)).toMatchObject({ kind: 'native', level: 1 })
     expect(fitForCamp(restored, 1)).toBe(false)
     read.advanceTurn()
     expect(read.combatAbilities(restored).protection).toBe(100)
     expect(fitForCamp(restored, 2)).toBe(true)
+  })
+
+  it('旧档已支付的一旬课程按旧收益交付且不重复扣费', () => {
+    const game = new Campaign(207, true)
+    game.enterTournament()
+    const old = JSON.parse(JSON.stringify(game.snapshot()))
+    old.state.silver = 1720
+    old.state.campAssignments = [{ kind: 'training', officerId: chen, turn: 1, ability: 'protection' }]
+    const restored = Campaign.restore(old)!
+    expect(restored.campAssignments[0]).toMatchObject({ cost: 80, dueTurn: 2 })
+    expect(fitForCamp(restored.campOfficer(chen)!, 1)).toBe(false)
+    restored.advanceTurn()
+    expect(restored.combatAbilities(restored.campOfficer(chen)!).protection).toBe(91.9)
+    expect(fitForCamp(restored.campOfficer(chen)!, 2)).toBe(true)
+    expect(restored.nextTournamentRound?.turn).toBe(2)
+    expect(reload(restored).silver).toBe(1720)
   })
 })
 
@@ -198,8 +229,10 @@ describe('荆襄短届演武赛程', () => {
 
   it('青训路线真实护弓习得铁壁，下轮减伤，落败结算后停止赛程', () => {
     const game = scenario()
-    game.enterTournament()
     game.trainBattle(chen, 'protection')
+    game.advanceTurn()
+    game.advanceTurn()
+    game.enterTournament()
     game.advanceTurn()
     const first = playRound(game, ['dian-wei', 'wei-yan', 'guan-yu', chen, 'huang-zhong'], ['top', 'top', 'mid', 'bot', 'bot'])
     expect(first.won).toBe(true)

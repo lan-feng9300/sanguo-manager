@@ -393,7 +393,7 @@ export function Battle3DShowcase({ initialBattle, autoOpening = false, onComplet
       <header className="b3-header">
         <div className="b3-heading" data-battle-hud>
           <h1>{game?.city ?? initialBattle?.city ?? '宛城'}之战<span> · </span>{createBattle ? '独立演武' : '阵前会战'}</h1>
-          {ctrl && !ctrl.started && !autoOpening && onExit && <button className="b3-edit-formation" type="button" onClick={onExit}>调整阵型</button>}
+          {ctrl && !ctrl.started && onExit && <button className="b3-edit-formation" type="button" onClick={onExit}>调整阵型</button>}
           {!initialBattle && <details className="b3-debug">
             <summary aria-label="演武调试" title="演武调试">⋯</summary>
             <div>

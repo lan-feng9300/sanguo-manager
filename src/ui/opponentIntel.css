@@ -1,7 +1,9 @@
-.opponent-intel {
-  grid-area: intelligence;
+.opponent-intel, .opponent-dossier {
   --enemy-ink: #ffc3a5;
   --friendly-ink: #c2ddab;
+}
+.opponent-intel {
+  grid-area: intelligence;
   min-width: 0;
   border: 1px solid #856941;
   box-shadow: inset 0 0 0 3px #251e15, 0 3px 10px #17110a80;
@@ -58,8 +60,9 @@
 .opponent-arms dd { color: #ffe2ae; }
 .opponent-intel dd { margin: 0; }
 .opponent-intel h3 { font: 800 15px/1.2 var(--camp-serif); color: #f6d99c; }
-.opponent-intel [data-force="friendly"] { color: var(--friendly-ink); }
-.opponent-intel [data-force="enemy"] { color: var(--enemy-ink); }
+:is(.opponent-intel, .opponent-dossier) [data-force="friendly"] { color: var(--friendly-ink); }
+:is(.opponent-intel, .opponent-dossier) [data-force="enemy"] { color: var(--enemy-ink); }
+.opponent-dossier [data-force="ally"] { color: #ffdb87; }
 .opponent-comparison-heading, .opponent-comparison > div {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr);
@@ -122,8 +125,8 @@
 .opponent-radar { display: block; width: 100%; max-width: 250px; margin-inline: auto; }
 .opponent-radar-grid { fill: none; stroke: #9f835699; stroke-width: 1; }
 .opponent-radar text { font: 700 13px var(--camp-serif); fill: #f6deae; }
-.opponent-radar-enemy { fill: #d5795540; stroke: var(--enemy-ink); stroke-width: 2; }
-.opponent-radar-friendly { fill: #8dbc7c38; stroke: var(--friendly-ink); stroke-width: 2; stroke-dasharray: 5 3; }
+.opponent-radar-shape { fill: color-mix(in srgb, currentColor 22%, transparent); stroke: currentColor; stroke-width: 2; }
+.opponent-radar-overlay { fill: color-mix(in srgb, currentColor 12%, transparent); stroke-dasharray: 5 3; }
 .opponent-abilities { width: 100%; border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
 .opponent-abilities :is(th, td) { padding: 4px 2px; border-bottom: 1px solid #665238; }
 .opponent-abilities th[scope="row"] { color: #e9d0a4; }

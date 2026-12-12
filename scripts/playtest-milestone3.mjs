@@ -79,6 +79,11 @@ async function play(route, fixture) {
     await member.click({ timeout: 5000 })
   }
 
+  async function selectSeat(slot) {
+    await slot.click()
+    await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
+  }
+
   async function arrange(layout) {
     for (let index = 0; index < layout.starters.length; index++) {
       const slot = slots('starter', index), id = layout.starters[index]
@@ -88,7 +93,7 @@ async function play(route, fixture) {
         assert.equal(await slot.getAttribute('data-assigned'), id)
       }
       if (await slot.getAttribute('data-start-lane') !== layout.lanes[index]) {
-        await slot.click()
+        await selectSeat(slot)
         await page.getByLabel('首发战线', { exact: true }).selectOption(layout.lanes[index])
       }
     }
@@ -97,7 +102,7 @@ async function play(route, fixture) {
       const id = state.formation.reserves[index]
       const member = state.roster.find((hero) => hero.id === (id === 'zhao-yun' ? 'zhao' : id))
       if (!member || !member.injured && !member.captured && member.army.troops) continue
-      await slots('reserve', index).click()
+      await selectSeat(slots('reserve', index))
       await button('撤下休整').click()
     }
     await page.evaluate(() => window.scrollTo(0, 0))
@@ -105,10 +110,17 @@ async function play(route, fixture) {
 
   try {
     await page.goto(url.toString())
-    await button('报名短届演武').click()
+    if (route === 'A') await button('报名短届演武').click()
     await page.reload()
-    await button('前往演武整备').click()
-    await button('武将特训').click()
+    async function openTraining() {
+      if (route === 'A') await button('前往演武整备').click()
+      else {
+        await button('察看宛城').click()
+        await button('进入中军大帐').click()
+      }
+      await button('武将特训').click()
+    }
+    await openTraining()
     const choice = route === 'A' ? '张飞' : '陈到'
     const member = (name) => page.getByRole('region', { name: '将领名册' }).getByRole('button', { name: new RegExp('^' + name) })
     await member('黄忠').click()
@@ -118,28 +130,32 @@ async function play(route, fixture) {
     await member(choice).click()
     await shot('training-preview')
     if (route === 'A') await button('安排康复 · 100 银').click()
-    else await button('安排特训 · 80 银').click()
-    assert.equal(await button(route === 'A' ? '安排康复 · 100 银' : '安排特训 · 80 银').isDisabled(), true)
+    else await button('安排特训 · 110 银').click()
+    assert.equal(await button(route === 'A' ? '安排康复 · 100 银' : '安排特训 · 110 银').isDisabled(), true)
     await member(route === 'A' ? '陈到' : '张飞').click()
-    assert.match(await page.locator('.field-training-form').innerText(), /本旬两席已满/)
+    assert.match(await page.locator('.field-training-form').innerText(), /训练营两席已满/)
     await shot('two-seats-full')
     report.setup.push(saveSummary(await saved()))
     await page.reload()
-    await button('前往演武整备').click()
-    await button('武将特训').click()
-    assert.match(await page.locator('.training-assignments').innerText(), new RegExp(choice + '.*第 2 旬'))
+    await openTraining()
+    assert.match(await page.locator('.training-assignments').innerText(), new RegExp(choice + '.*第 ' + (route === 'A' ? 2 : 4) + ' 旬'))
     assert.match(await page.locator('.training-assignments').innerText(), /黄忠.*第 2 旬/)
     await shot('training-reload')
     await button('返回中军大帐').click()
     await button('返回天下').click()
     await button('休整一旬').click()
+    if (route === 'B') {
+      await button('休整一旬').click()
+      await button('报名短届演武').click()
+      await button('休整一旬').click()
+    }
     const settled = await saved()
     assert.match(settled.log.join(' '), /黄忠完成康复，体能 100%/)
-    assert.equal(settled.roster.find(({ id }) => id === 'fei').injured, route === 'A' ? 0 : 2)
+    assert.equal(settled.roster.find(({ id }) => id === 'fei').injured, 0)
     report.setup.push(saveSummary(settled))
 
     for (const [index, layout] of routes[route].entries()) {
-      const round = rounds[index]
+      const round = { ...rounds[index], turn: rounds[index].turn + (route === 'B' ? 2 : 0) }
       await button('进入演武大帐').click()
       await arrange(layout)
       const before = await saved()

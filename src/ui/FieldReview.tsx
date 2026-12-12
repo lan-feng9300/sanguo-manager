@@ -49,7 +49,8 @@ export function FieldReview({ stats, enemyName }: { stats: BattleStats; enemyNam
     </table></div>
     <p>齐射至少一箭造成杀伤才计有效。护弓计前排处在弓手与威胁之间、且正在接战时命中的齐射轮数。侧击列同时记录实际削减的士气。</p>
     {active.some(({ numbers }) => numbers.shieldSaved) && <p aria-label="铁壁减伤">铁壁抵消兵损 · {active.filter(({ numbers }) => numbers.shieldSaved)
-      .map(({ name, numbers }) => name + ' ' + number(numbers.shieldSaved ?? 0) + ' 人').join('、')}</p>}
+      .map(({ name, numbers, ironWallLevel }) => name + (ironWallLevel ? ' ' + ironWallLevel + ' 级' : '') +
+        ' · ' + number(numbers.shieldSaved ?? 0) + ' 人').join('、')}</p>}
     {!!stats.rearOrders?.length && <details className="field-breakdown"><summary>后援调度记录</summary>
       <ol className="field-facts">{stats.rearOrders.map((e, i) => <li key={i}><time>{battleClock(e.time)}</time>
         <span>{officers.get(e.unitId)} · {LANE_INFO[e.lane].label} · {e.action === 'assign' ? '受命支援' : e.action === 'arrive' ? '抵达接应' : e.action === 'effect' ? '首次有效支援' : '结束支援'}

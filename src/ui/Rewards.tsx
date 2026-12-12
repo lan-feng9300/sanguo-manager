@@ -120,7 +120,7 @@ export function Rewards({
                   {(condition.captured || condition.injured > 0) && ' · 体能 ' + condition.stamina + '%'}</td>
                 {r.statistics && <td data-field-practice={practice?.ability}>{practice && practice.amount > 0 && ABILITY_LABELS[practice.ability] + ' +' + practice.amount}
                   {ironWall && <span data-iron-wall-result={ironWall.learned ? 'learned' : 'progress'}>{practice && practice.amount > 0 && ' · '}
-                    {ironWall.learned ? '习得铁壁死守 · 下场生效' : '铁壁实战'}
+                    {ironWall.learned ? `习得铁壁死守${ironWall.level ? ' ' + ironWall.level + ' 级' : ''} · 下场生效` : '铁壁实战'}
                     {ironWall.addedRounds !== undefined && ` · 本场护弓 +${ironWall.addedRounds} 轮／受冲击 +${ironWall.addedImpacts} 次`}
                     {!ironWall.learned && (ironWall.protection !== undefined && ironWall.protection < IRON_WALL_REQUIREMENTS.protection
                       ? ` · 先练防护 ${ironWall.protection} / ${IRON_WALL_REQUIREMENTS.protection}`

@@ -44,6 +44,7 @@ export interface Hero {
   fieldGrowth?: { rating: number; baseline: Abilities; limits: Abilities }
   nativeIronWall?: boolean
   pendingTournamentReplacements?: true
+  campUntil?: number
   ironWall?: IronWallProgress
   army?: { role: 'strategist' } | { role: Role; arm: Arm; troops: number; identity?: string; raider?: true;
     behavior?: Behavior; aptitudes?: Partial<Abilities>; strengthLimit?: number }

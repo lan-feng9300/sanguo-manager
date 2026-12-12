@@ -2,9 +2,10 @@ import { Battle } from './battle'
 import { battleOfficerId, campaignOfficerId, completeCamp, initialCamp, type CampFormation } from './campFormation'
 import { defenderDoctrine, REHEARSAL_OPPONENTS, type RehearsalOpponentId } from './rehearsalOpponents'
 import { DEFAULT_FORMATION, EXPEDITION_SEED, LANES, ROSTER, ThreeLaneBattle, survivingTroops, type BattleSetup, type Formation, type Officer } from './threeLaneBattle'
-import { IRON_WALL_REQUIREMENTS, practiceFrom, type BattleStats, type FieldPractice, type IronWallProgress } from './battleStats'
+import { IRON_WALL_REQUIREMENTS, ironWallRank, practiceFrom, type BattleStats, type FieldPractice, type IronWallLevel, type IronWallProgress } from './battleStats'
 import { ABILITIES, ABILITY_LABELS, growthProfile, learningRate, officerAbilities, officerBehavior, practiceRating, type Ability } from './officerAbilities'
-import { CAMP_SEATS, RECOVERY_COST, REST_STAMINA, TRAINING_COST, recoveryOutlook, type CampAssignment } from './trainingCamp'
+import { CAMP_SEATS, RECOVERY_COST, REST_STAMINA, courseOutlook, recoveryOutlook, type CampActivity, type CampAssignment } from './trainingCamp'
+import { chargeSilver, EXPEDITION_TARGET_PRICING, quoteScenario, type PriceRule } from './economy'
 import { TOURNAMENT_FINISH, TOURNAMENT_ROUNDS, tournamentCity, tournamentSchedule, type Tournament } from './shortTournament'
 import type { BattleDecision, PursuitCapture } from './battleDecision'
 import { fillRecruitProfile, fitsRecruitFocus, RECRUIT_FOCUS, type RecruitFocus } from './recruiting'
@@ -34,7 +35,7 @@ export type BattleHonor = {
   damage: number
   survivors: number | null
   practice?: FieldPractice
-  ironWall?: IronWallProgress & { addedRounds?: number; addedImpacts?: number; protection?: number }
+  ironWall?: IronWallProgress & { addedRounds?: number; addedImpacts?: number; protection?: number; level?: IronWallLevel }
   promotion?: number
   returnedFromCapture?: true
   condition?: Pick<Hero, 'stamina' | 'injured' | 'captured'>
@@ -64,7 +65,8 @@ function distribute(total: number, weights: number[]) {
 const fieldOfficer = (h: Hero) => h.army && h.army.role !== 'strategist' ? h.army : undefined
 const defenderIdentity = (city: City, officer: Officer) => officer.identity ?? officer.id.replace(city.id + '-', '')
 export function fitForCamp(h: Hero, turn: number) {
-  return !!h.army && !h.injured && !h.captured && h.trained !== turn && (h.army.role === 'strategist' || h.army.troops > 0)
+  return !!h.army && !h.injured && !h.captured && h.trained !== turn && (h.campUntil ?? 0) <= turn &&
+    (h.army.role === 'strategist' || h.army.troops > 0)
 }
 export interface Result {
   won: boolean
@@ -153,6 +155,12 @@ export class Campaign {
   result?: Result
   usedNames = new Set<string>()
   private battleTournamentRound?: number
+  private expeditionPrep?: {
+    troops: number
+    grain: number
+    silver: number
+    previous: Pick<Campaign, 'target' | 'origin' | 'result'>
+  }
   private readonly rehearsalOpponent?: (typeof REHEARSAL_OPPONENTS)[number]
   constructor(seed = 207, readonly threeLaneExpedition = false, readonly rehearsal = false, opponent?: RehearsalOpponentId) {
     this.rng = new Random(seed)
@@ -211,6 +219,7 @@ export class Campaign {
     for (const key of savedFields) {
       if (key in save.state) Object.assign(campaign, { [key]: save.state[key] })
     }
+    campaign.normalizeCampAssignments()
     campaign.target = campaign.cities.find((city) => city.id === save.targetId) ?? tournamentCity(save.targetId ?? '')
     campaign.origin = campaign.cities.find((city) => city.id === save.originId)
     const match = (officer: Hero) => campaign.roster.find((h) => h.id === officer.id) ?? officer
@@ -365,18 +374,20 @@ export class Campaign {
   }
   train(id: string, attr: Attribute) {
     const h = this.roster.find((v) => v.id === id)
+    const charge = chargeSilver(this.silver, quoteScenario('legacyTraining'))
     if (
-      this.inBattle ||
+      this.threeLaneExpedition || this.inBattle ||
       !h ||
       h.injured || h.captured ||
+      h.campUntil && h.campUntil > this.turn ||
       h.attrs[attr] >= h.cap ||
       this.lineup.includes(id) ||
       this.trained.includes(id) ||
       this.trained.length >= 2 ||
-      this.silver < 80
+      !charge.ok
     )
       return false
-    this.silver -= 80
+    this.silver = charge.balance
     this.trained.push(id)
     h.trained = this.turn
     grow(h, attr, 0.8 + this.rng.int(8) / 10)
@@ -407,10 +418,11 @@ export class Campaign {
     const profile = fieldOfficer(h)
     if (profile?.role !== 'tank' || profile.arm !== 'shield') return
     this.initializeFieldGrowth(h)
-    if (h.nativeIronWall) return { kind: 'native' as const }
+    const protection = this.combatAbilities(h).protection
+    if (h.nativeIronWall) return { kind: 'native' as const, protection, level: ironWallRank(protection) }
     if (this.fieldBehavior(h) !== 'hold') return
-    return { kind: 'practice' as const, protection: this.combatAbilities(h).protection,
-      progress: h.ironWall ?? { coveredRounds: 0, impacts: 0 } }
+    const progress = h.ironWall ?? { coveredRounds: 0, impacts: 0 }
+    return { kind: 'practice' as const, protection, progress, level: progress.learned ? ironWallRank(protection) : undefined }
   }
 
   private learnIronWall(h: Hero, squad: ThreeLaneBattle['squads'][number]) {
@@ -425,28 +437,33 @@ export class Campaign {
     const impacts = Math.min(requirements.impacts, status.progress.impacts + impactTaken)
     const learned: true | undefined = coveredRounds >= requirements.coveredRounds || impacts >= requirements.impacts ? true : undefined
     if (rounds || impactTaken) h.ironWall = { coveredRounds, impacts, learned }
-    return { coveredRounds, impacts, learned, addedRounds: coveredRounds - status.progress.coveredRounds,
+    return { coveredRounds, impacts, learned, level: learned ? ironWallRank(protection) : undefined, addedRounds: coveredRounds - status.progress.coveredRounds,
       addedImpacts: impacts - status.progress.impacts, protection }
   }
 
   campAvailability(h: Hero, cost: number) {
     if (!this.threeLaneExpedition || this.inBattle || this.result && !this.result.stamped) return '待战后结算完毕'
     if (h.captured) return '被俘期间无法安排'
-    if (h.trained === this.turn || this.trained.includes(h.id)) return '本旬已安排'
-    if (this.trained.length >= CAMP_SEATS) return '本旬两席已满'
-    if (this.silver < cost) return '库银不足'
+    if (h.campUntil && h.campUntil > this.turn) return '课程进行中 · 第 ' + h.campUntil + ' 旬归队'
+    if (h.trained === this.turn) return '本旬已安排'
+    if (this.campSeatsUsed >= CAMP_SEATS) return '训练营两席已满'
+    if (!chargeSilver(this.silver, cost).ok) return '库银不足'
+  }
+
+  get campSeatsUsed() {
+    return new Set([...this.trained, ...this.campAssignments.map(({ officerId }) => officerId)]).size
   }
 
   trainingOutlook(h: Hero, ability: Ability) {
     const current = this.combatAbilities(h)[ability], limit = this.combatPotential(h)[ability]
-    const amount = Math.round(Math.min(6 * learningRate(h.age), limit - current) * 10) / 10
-    const blocked = this.campAvailability(h, TRAINING_COST) ??
-      (!fieldOfficer(h) ? '仅限带兵将领' : h.injured ? '养伤期间可先安排康复' : amount <= 0 ? '已到个人上限' : undefined)
-    return { current, limit, amount, blocked }
+    const course = courseOutlook(h, current, limit, this.turn)
+    const blocked = this.campAvailability(h, course.cost) ??
+      (!fieldOfficer(h) ? '仅限带兵将领' : h.injured ? '养伤期间可先安排康复' : course.gain <= 0 ? '已到个人上限' : undefined)
+    return { ...course, blocked }
   }
 
   private practiceBattle(h: Hero, ability: Ability, amount: number): FieldPractice {
-    const applied = Math.round(Math.max(0, Math.min(amount * learningRate(h.age), this.combatPotential(h)[ability] - this.combatAbilities(h)[ability])) * 10) / 10
+    const applied = Math.round(Math.max(0, Math.min(amount, this.combatPotential(h)[ability] - this.combatAbilities(h)[ability])) * 10) / 10
     if (applied > 0) {
       h.battlePractice = { ...h.battlePractice, [ability]: Math.round(((h.battlePractice?.[ability] ?? 0) + applied) * 10) / 10 }
       h.rating = practiceRating(h, this.combatAbilities(h))
@@ -456,30 +473,41 @@ export class Campaign {
 
   trainBattle(id: string, ability: Ability) {
     const h = this.campOfficer(id)
-    if (!h || !ABILITIES.includes(ability) || this.trainingOutlook(h, ability).blocked) return
-    this.assignCamp(h, { kind: 'training', ability }, TRAINING_COST)
-    return true
+    if (!h || !ABILITIES.includes(ability)) return
+    const course = this.trainingOutlook(h, ability)
+    if (course.blocked) return
+    return this.assignCamp(h, { kind: 'training', ability, gain: course.gain }, course.cost, course.dueTurn)
   }
 
   recoverOfficer(id: string) {
     const h = this.campOfficer(id)
     if (!h || !h.army || this.campAvailability(h, RECOVERY_COST) || !h.injured && h.stamina + REST_STAMINA >= 100) return
-    this.assignCamp(h, { kind: 'recovery' }, RECOVERY_COST)
-    return true
+    return this.assignCamp(h, { kind: 'recovery' }, RECOVERY_COST, this.turn + 1)
   }
 
-  private assignCamp(h: Hero, assignment: { kind: 'training'; ability: Ability } | { kind: 'recovery' }, cost: number) {
-    this.silver -= cost
+  private assignCamp(h: Hero, assignment: CampActivity, cost: number, dueTurn: number) {
+    const charge = chargeSilver(this.silver, cost)
+    if (!charge.ok) return false
+    this.silver = charge.balance
     this.trained.push(h.id)
     h.trained = this.turn
-    this.campAssignments.push({ ...assignment, officerId: h.id, turn: this.turn })
+    h.campUntil = dueTurn
+    this.campAssignments.push({ ...assignment, officerId: h.id, turn: this.turn, dueTurn, cost })
+    return true
   }
 
   private settleCamp(fought: string[]) {
     const recovered = new Set<string>()
+    const pending: CampAssignment[] = []
     for (const assignment of this.campAssignments) {
       const h = this.campOfficer(assignment.officerId)
-      if (!h || h.captured || fought.includes(h.id) || assignment.turn !== this.turn) continue
+      if (!h || h.captured || fought.includes(h.id)) continue
+      if (assignment.dueTurn > this.turn + 1) {
+        pending.push(assignment)
+        continue
+      }
+      h.campUntil = undefined
+      h.trained = this.turn
       if (assignment.kind === 'recovery') {
         const outcome = recoveryOutlook(h, this.turn)
         h.stamina = outcome.stamina
@@ -488,13 +516,38 @@ export class Campaign {
         this.log.unshift(h.name + '完成康复，体能 ' + h.stamina + '%，剩余伤期 ' + h.injured + ' 旬。')
       } else {
         const before = stars(h.rating)
-        const practice = this.practiceBattle(h, assignment.ability, 6)
+        const practice = this.practiceBattle(h, assignment.ability, assignment.gain ?? 6 * learningRate(h.age))
         this.log.unshift(h.name + '完成特训，' + ABILITY_LABELS[practice.ability] + ' +' + practice.amount +
           (stars(h.rating) > before ? '，晋升' + stars(h.rating) + '星。' : '。'))
       }
     }
-    this.campAssignments = []
+    this.campAssignments = pending
     return recovered
+  }
+
+  private normalizeCampAssignments() {
+    const assignments = this.campAssignments ?? []
+    const seen = new Set<string>()
+    this.campAssignments = assignments.flatMap((assignment) => {
+      const h = this.campOfficer(assignment.officerId)
+      if (!h || seen.has(h.id) || !Number.isSafeInteger(assignment.turn) || assignment.turn < 1 || assignment.turn > this.turn) return []
+      const dueTurn = assignment.dueTurn ?? assignment.turn + 1
+      if (!Number.isSafeInteger(dueTurn) || dueTurn <= this.turn || dueTurn <= assignment.turn) return []
+      if (assignment.kind !== 'recovery' && (assignment.kind !== 'training' || !ABILITIES.includes(assignment.ability))) return []
+      const cost = assignment.cost ?? (assignment.kind === 'recovery' ? RECOVERY_COST : quoteScenario('legacyTraining'))
+      seen.add(h.id)
+      return [{ ...assignment, dueTurn, cost }]
+    })
+    const deadlines = new Map(this.campAssignments.map(({ officerId, dueTurn }) => [officerId, dueTurn]))
+    for (const h of this.roster) h.campUntil = deadlines.get(h.id)
+  }
+
+  quoteExpeditionCost(committedTroops: number, override?: PriceRule) {
+    return quoteScenario('expedition', committedTroops, override)
+  }
+
+  quoteRecruitmentCost(recruitedTroops: number, override?: PriceRule) {
+    return quoteScenario('recruitment', recruitedTroops, override)
   }
 
   start(id: string) {
@@ -504,7 +557,7 @@ export class Campaign {
       c.owner === 'shu' ||
       this.inBattle ||
       this.south === 0 ||
-      this.active.some((h) => h.injured || h.captured || h.trained === this.turn)
+      this.active.some((h) => h.injured || h.captured || h.trained === this.turn || (h.campUntil ?? 0) > this.turn)
     )
       return
     const source = this.source(c)
@@ -554,8 +607,12 @@ export class Campaign {
   }
 
   get nextTournamentRound() {
+    return this.remainingTournamentRounds[0]
+  }
+
+  get remainingTournamentRounds() {
     const cup = this.tournament
-    if (cup && !cup.finish) return tournamentSchedule(cup.enrolled)[cup.results.length]
+    return cup && !cup.finish ? tournamentSchedule(cup.enrolled).slice(cup.results.length) : []
   }
 
   private finishTournamentRound(outcome: Tournament['results'][number]) {
@@ -770,7 +827,7 @@ export class Campaign {
     const returning = units.filter(({ hero }) => hero.pendingTournamentReplacements && !hero.injured)
     const starters = new Set(this.formation.starters.flatMap((id) => id ? [campaignOfficerId(id)] : []))
     const donors = returning.length ? units.filter(({ hero }) => !hero.injured && !hero.pendingTournamentReplacements &&
-      hero.trained !== this.turn - 1 && !starters.has(hero.id)) : []
+      (hero.campUntil ?? 0) <= this.turn && hero.trained !== this.turn - 1 && !starters.has(hero.id)) : []
     const drafts = distribute(budget, returning.map(({ army }) => army.strengthLimit ?? 0))
     for (const [i, { hero, army }] of returning.entries()) {
       const need = Math.min(drafts[i], Math.max(0, (army.strengthLimit ?? army.troops) - army.troops))
@@ -818,7 +875,7 @@ export class Campaign {
       const profile = fieldOfficer(commander)!
       const original = army.find((s) => s.id === id)
       return { id, name: commander.name, side: 'shu', arm: profile.arm, role: profile.role, raider: profile.raider,
-        identity: profile.identity, ironWall: managed && profile.arm === 'shield' ? !!(this.ironWallStatus(commander)?.kind === 'native' || commander.ironWall?.learned) : undefined,
+        identity: profile.identity, ironWall: managed && profile.arm === 'shield' ? this.ironWallStatus(commander)?.level ?? 0 : undefined,
         abilities: managed ? this.combatAbilities(commander) : undefined,
         behavior: managed ? this.fieldBehavior(commander) : undefined, maxTroops: allotment[index], stars: stars(commander.rating), age: commander.age, potentialStars: stars(commander.cap),
         lane: original?.lane ?? 'mid', offset: original?.offset ?? 0, x: original?.x ?? -5.2 }
@@ -847,6 +904,8 @@ export class Campaign {
     const managed = formation.rules === 'manager'
     const { officers, stamina, committed, supply } = this.musterThreeLane(ids, origin, managed)
     if (officers.length !== ids.length || this.grain < supply || officers.some(({ maxTroops }) => maxTroops < 1)) return
+    const silverCost = this.quoteExpeditionCost(committed, EXPEDITION_TARGET_PRICING[target.id])
+    const canPaySilver = chargeSilver(this.silver, silverCost).ok
     const opponents = defense ? this.siegeAttackers() : this.defenderPlan(target, managed)
     const total = committed + (defense ? this.siege : target.soldiers)
     const setup: BattleSetup = {
@@ -860,29 +919,37 @@ export class Campaign {
       } }),
       advisor: { id: battleOfficerId(advisor.id), name: advisor.name, strategy: Math.round(55 + advisor.attrs.谋略 * 0.28) },
     }
-    return { setup, formation, stamina, committed, supply, target, origin,
+    return { setup, formation, stamina, committed, supply, silverCost, canPaySilver, target, origin,
       tournamentRound: cup ? this.tournament!.results.length : undefined }
   }
 
   startThreeLane(formation: Formation, targetId = 'wan') {
     const plan = this.planThreeLane(formation, targetId)
     if (!plan) return
-    const { setup, stamina, target, origin, committed, supply, tournamentRound } = plan
+    const { setup, stamina, target, origin, committed, supply, silverCost, tournamentRound } = plan
+    const charge = chargeSilver(this.silver, silverCost)
+    if (!charge.ok) return
     this.threeLaneBattle = new ThreeLaneBattle(EXPEDITION_SEED, formation, stamina, setup)
+    this.expeditionPrep = { troops: committed, grain: supply, silver: silverCost,
+      previous: { origin: this.origin, target: this.target, result: this.result } }
     this.origin = origin
     this.target = target
     this.battleTournamentRound = tournamentRound
     this.result = undefined
     origin.soldiers -= committed
     this.grain -= supply
+    this.silver = charge.balance
     return this.threeLaneBattle
   }
 
   cancelUnstartedBattle() {
-    const battle = this.threeLaneBattle
-    if (!battle || battle.tick > 0 || !this.origin) return false
-    this.origin.soldiers += battle.initialStrength.shu
-    this.grain += Math.ceil(battle.initialStrength.shu / 20)
+    const battle = this.threeLaneBattle, prep = this.expeditionPrep
+    if (!battle || battle.tick > 0 || !this.origin || !prep) return false
+    this.origin.soldiers += prep.troops
+    this.grain += prep.grain
+    this.silver += prep.silver
+    this.expeditionPrep = undefined
+    Object.assign(this, prep.previous)
     this.threeLaneBattle = undefined
     this.battleTournamentRound = undefined
     return true
@@ -891,6 +958,7 @@ export class Campaign {
   settleThreeLane() {
     const battle = this.threeLaneBattle, city = this.target, origin = this.origin
     if (!battle?.winner || !city || !origin || this.result) return this.result
+    this.expeditionPrep = undefined
     const won = battle.winner === 'shu'
     const tournamentRound = this.battleTournamentRound
     const tournament = tournamentRound !== undefined
@@ -916,7 +984,7 @@ export class Campaign {
       if (returnedFromCapture && !profile.troops) officer.pendingTournamentReplacements = true
       const ironWall = battle.managed ? this.learnIronWall(officer, s) : undefined
       const ability = battle.managed ? practiceFrom(s.numbers, s.arm) : undefined
-      const practice = ability && this.practiceBattle(officer, ability, 0.8)
+      const practice = ability && this.practiceBattle(officer, ability, 0.8 * learningRate(officer.age))
       const grade = stars(officer.rating)
       return {
         officer, damage: s.damageDealt, survivors,

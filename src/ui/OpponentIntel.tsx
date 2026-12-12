@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import type { ForecastInput } from '../core/battleForecast'
 import type { Campaign } from '../core/campaign'
 import { factions, type City } from '../core/model'
-import { ABILITIES, ABILITY_DETAILS, ABILITY_LABELS, type Abilities } from '../core/officerAbilities'
-import { ARM_LABELS, FORCE_LABELS, scoutGarrison, summarizeForce, type ForceMetric, type ScoutOfficer } from '../core/opponentIntel'
+import { ARM_LABELS, FORCE_LABELS, scoutGarrison, summarizeForce, type ForceMetric } from '../core/opponentIntel'
 import { defenderDoctrine, REHEARSAL_OPPONENTS, type RehearsalOpponentId } from '../core/rehearsalOpponents'
 import type { Arm } from '../core/threeLaneBattle'
 import { Icon } from './Art'
+import { OfficerDossier } from './OfficerDossier'
 import { CampForecast } from './CampForecast'
 import { CampTradeoff } from './CampTradeoff'
 import './opponentIntel.css'
@@ -14,67 +14,6 @@ import './opponentIntel.css'
 const format = (value: number) => value.toLocaleString('zh-CN')
 const metrics = Object.keys(FORCE_LABELS) as ForceMetric[]
 const arms = Object.keys(ARM_LABELS) as Arm[]
-
-function radarPoint(axis: number, value: number) {
-  const angle = axis * 2 * Math.PI / ABILITIES.length - Math.PI / 2
-  const radius = 70 * value / 100
-  return { x: 122 + radius * Math.cos(angle), y: 101 + radius * Math.sin(angle) }
-}
-
-function radarShape(valueFor: (axis: (typeof ABILITIES)[number]) => number) {
-  return ABILITIES.map((axis, index) => {
-    const { x, y } = radarPoint(index, valueFor(axis))
-    return `${x},${y}`
-  }).join(' ')
-}
-
-function Radar({ enemy, friendly }: { enemy: Abilities; friendly?: Abilities }) {
-  return <svg viewBox="0 0 244 202" className="opponent-radar" role="img" aria-label={friendly ? '敌我将领五维叠图，统一使用 0 至 100 刻度' : '守将五维雷达，使用 0 至 100 刻度'}>
-    {[25, 50, 75, 100].map((tick) => <polygon key={tick} className="opponent-radar-grid" points={radarShape(() => tick)} />)}
-    {ABILITIES.map((axis, index) => {
-      const tip = radarPoint(index, 100), label = radarPoint(index, 129)
-      return <g key={axis}><line className="opponent-radar-grid" x1="122" y1="101" x2={tip.x} y2={tip.y} />
-        <text x={label.x} y={label.y} textAnchor="middle" dominantBaseline="middle">{ABILITY_LABELS[axis]}</text></g>
-    })}
-    <polygon className="opponent-radar-enemy" points={radarShape((axis) => enemy[axis])} />
-    {friendly && <polygon className="opponent-radar-friendly" points={radarShape((axis) => friendly[axis])} />}
-  </svg>
-}
-
-function OfficerDossier({ officer, campaign, managed, close }: {
-  officer: ScoutOfficer; campaign: Campaign; managed: boolean; close: () => void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const title = useId()
-  const [friendlyId, setFriendlyId] = useState('')
-  const friendlyOfficers = campaign.roster.filter((hero) => hero.army && hero.army.role !== 'strategist')
-  const friendly = friendlyOfficers.find((hero) => hero.id === friendlyId)
-  const friendlyAbilities = friendly && campaign.combatAbilities(friendly)
-  useEffect(() => { dialog.current?.showModal() }, [])
-
-  return <dialog className="opponent-dossier" ref={dialog} aria-labelledby={title} onClose={close}>
-    <div className="opponent-dossier-header">
-      <div><h2 id={title}>{officer.name} · 五维雷达</h2><p>{officer.stars} 星 · {ARM_LABELS[officer.arm]}</p></div>
-      <form method="dialog"><button type="submit">关闭</button></form>
-    </div>
-    {!managed && <p className="opponent-dossier-note">经典演武按兵种和星级计算战斗。五维供查看武将档案。</p>}
-    <label className="opponent-friendly-select">叠图对照<select value={friendlyId} onChange={(event) => setFriendlyId(event.target.value)} aria-label="选择我将叠图">
-      <option value="">选择我将</option>
-      {friendlyOfficers.map((hero) => <option key={hero.id} value={hero.id}>{hero.name}</option>)}
-    </select></label>
-    <div className="opponent-dossier-body">
-      <Radar enemy={officer.abilities} friendly={friendlyAbilities} />
-      <table className="opponent-abilities">
-        <thead><tr><th scope="col">五维 / 100</th><th scope="col" data-force="enemy">{officer.name}</th>
-          {friendly && <th scope="col" data-force="friendly">{friendly.name}</th>}</tr></thead>
-        <tbody>{ABILITIES.map((axis) => <tr key={axis} title={ABILITY_DETAILS[axis]}>
-          <th scope="row">{ABILITY_LABELS[axis]}</th><td data-force="enemy">{officer.abilities[axis]}</td>
-          {friendlyAbilities && <td data-force="friendly">{friendlyAbilities[axis]}</td>}
-        </tr>)}</tbody>
-      </table>
-    </div>
-  </dialog>
-}
 
 export function OpponentIntel({ campaign, city, managed, battlePlan, priorPlan, chooseOpponent }: {
   campaign: Campaign; city: City; managed: boolean; battlePlan?: ForecastInput; priorPlan?: ForecastInput
@@ -173,7 +112,7 @@ export function OpponentIntel({ campaign, city, managed, battlePlan, priorPlan, 
           <strong>{member.name}</strong><span><b aria-label={member.stars + ' 星'}>★{member.stars}</b> {ARM_LABELS[member.arm]} · {format(member.maxTroops)} 人</span>
         </button></li>)}
       </ul> : <p className="opponent-empty">该城当前无守军将领。</p>}
-      {officer && <OfficerDossier key={officer.id} officer={officer} campaign={campaign} managed={managed} close={() => setOfficerId('')} />}
+      {officer && <OfficerDossier key={officer.id} officer={{ ...officer, side: 'enemy' }} campaign={campaign} managed={managed} close={() => setOfficerId('')} />}
     </> : <p className="opponent-empty">本城暂无可侦察的敌城。</p>}
   </section>
 }

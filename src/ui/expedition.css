@@ -102,6 +102,20 @@ main.camp-shell {
   box-shadow: 0 4px 8px #110d08ba, inset 0 0 0 2px #5c2b1d, inset 0 0 0 3px #a26946;
 }
 .camp-actions .camp-march:disabled { filter: saturate(.55); opacity: .57; }
+.camp-actions .camp-training {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 7px 15px;
+  border: 3px double #b4d2ac;
+  color: #f5f5d6;
+  font: 800 clamp(17px, 1.6vw, 22px)/1.1 var(--camp-serif);
+  letter-spacing: .03em;
+  background: linear-gradient(120deg, #21483d, #346a51 48%, #214635);
+  box-shadow: 0 3px 7px #110d08a0, inset 0 0 0 1px #183c31;
+}
 
 .camp-body {
   display: grid;
@@ -432,19 +446,23 @@ main.camp-shell {
   .camp-starter .camp-face { width: 47px; }
   .camp-member .camp-face { width: 39px; height: 39px; }
 }
-@media (max-width: 1100px) {
+@media (max-width: 1180px) {
   .camp-header { gap: 9px; }
   .camp-title h1 { font-size: clamp(19px, 2.65vw, 32px); }
   .camp-accounts { gap: 6px; padding-inline: 6px; }
   .camp-accounts span { font-size: 11px; }
   .camp-actions { gap: 6px; }
   .camp-actions .camp-march { padding-inline: 10px; }
+}
+@media (max-width: 1100px) {
   .camp-member { gap: 5px; }
+}
+@media (max-width: 1040px) {
+  .camp-header { display: flex; flex-wrap: wrap; }
+  .camp-title { flex: 1 0 100%; }
 }
 @media (max-width: 860px) {
   main.camp-shell { height: auto; min-height: 100vh; overflow: visible; }
-  .camp-header { display: flex; flex-wrap: wrap; }
-  .camp-title { flex: 1 0 100%; }
   .camp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: 'intelligence' 'board' 'roster'; gap: 20px; }
   .camp-board { grid-template-rows: minmax(330px, 54vh) 123px 22px; }
   .camp-roster { min-height: 480px; }
@@ -478,7 +496,15 @@ main.camp-shell {
   color: #d8c19c;
   font-size: 12px;
 }
-.camp-officer-detail strong, .camp-officer-detail b { color: #ffe0a3; }
+.camp-officer-detail b, .camp-officer-dossier { color: #ffe0a3; }
+.camp-officer-dossier {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 700;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 .camp-officer-detail label { white-space: nowrap; }
 .camp-officer-detail select { background: #3a2c1d; border: 1px solid #8a7047; border-radius: 2px; }
 @media (min-width: 861px) and (max-height: 680px) {
@@ -569,6 +595,9 @@ main.camp-shell {
 .training-officer small { display: block; color: #d6bd97; margin-top: 3px; }
 .field-training .training-abilities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .field-training-form p { margin: 0; }
+.training-forecast { border-left: 2px solid #ba8c49; padding-left: 10px; }
+.training-forecast small { display: block; margin-top: 3px; }
+.training-conflict { color: #ffc278; font-weight: 650; }
 .training-assignments { border-top: 1px solid #796343; padding-top: 9px; }
 .training-assignments li { margin-top: 4px; color: #e2c9a0; }
 .short-cup { margin-top: 14px; }

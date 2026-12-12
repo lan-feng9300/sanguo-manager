@@ -1,7 +1,7 @@
 import { FLAG, GATE, ORDERS as OBJECTIVE_ORDERS, POINT, SCALES, SIDES, compareCrossings, fixed, progressDecision, pushRate, type Crossing, type V3Power } from './battleEngineV3Rules'
 import { decisiveTurns, timeDecision, type BattleDecision, type BattleTurn, type ForceBalance, type GateStatus, type PursuitCapture } from './battleDecision'
 import { abilityFactor, officerBehavior, type Abilities, type Behavior } from './officerAbilities'
-import { fieldNumbers, type BattleStats, type Cover, type FieldFact, type FieldNumbers } from './battleStats'
+import { fieldNumbers, IRON_WALL_LEVELS, type BattleStats, type Cover, type FieldFact, type FieldNumbers, type IronWallLevel } from './battleStats'
 
 export const LANES = ['top', 'mid', 'bot'] as const
 export type Lane = (typeof LANES)[number]
@@ -49,7 +49,7 @@ export const THREE_LANE_RULES = {
     debugMultiplier: 4,
   },
   morale: { lossPerTroopFraction: 96, rallied: 9, reserveMinimum: 65 },
-  skills: { shieldSeconds: 3, shieldDamageTaken: 0.34, roarSlowSeconds: 2, roarCooldown: 16, chargeMorale: 13,
+  skills: { shieldSeconds: 3, shieldDamageTaken: IRON_WALL_LEVELS[0].damageTaken, roarSlowSeconds: 2, roarCooldown: 16, chargeMorale: 13,
     raidSeconds: 12, raidBoost: 1.35, pierceCooldown: 15, volleyCooldown: 15, commandCooldown: 17, commandRadius: 4.5, commandMorale: 2 },
   strategy: {
     initial: 82,
@@ -127,7 +127,12 @@ export type Officer = {
   openingOrder?: Stance
   rearDeployment?: { post: 0 | 1; allyId: string }
   defenderSlot?: string
-  ironWall?: boolean
+  ironWall?: IronWallLevel | 0
+}
+
+function knownIronWall(officer: Officer) {
+  if (officer.role === 'tank') return officer.ironWall ?? (officer.stars >= 5 ? 1 : 0)
+  return 0
 }
 
 export function officerTier(officer: Pick<Officer, 'stars' | 'potentialStars' | 'age'>) {
@@ -560,6 +565,7 @@ export class ThreeLaneBattle {
         survivors: survivingTroops(s), casualty: s.casualty, startStamina: s.startStamina,
         endStamina: s.deployed ? Math.max(0, Math.floor(Math.min(s.startStamina, s.stamina - s.campStaminaGained) + 1e-8)) : s.startStamina,
         numbers: { ...s.numbers }, lanes: Object.fromEntries(Object.entries(s.laneNumbers).map(([lane, n]) => [lane, { ...n }])),
+        ironWallLevel: knownIronWall(s) || undefined,
       })),
       ...(this.rearEvents.length && { rearOrders: this.rearEvents.map((event) => ({ ...event })) }),
       strategy: this.strategyDamage, covers: [...this.covers.values()].map((entry) => ({ ...entry })), facts: [...this.facts],
@@ -1646,7 +1652,8 @@ export class ThreeLaneBattle {
   }
 
   private hit(source: Squad, target: Squad, base: number, morale = 0, method: 'melee' | 'ranged' | 'charge' | 'flank' = 'melee', lane = source.lane) {
-    const shield = this.elapsed < target.shieldUntil ? RULES.skills.shieldDamageTaken : 1
+    const wallLevel = knownIronWall(target)
+    const shield = wallLevel && this.elapsed < target.shieldUntil ? IRON_WALL_LEVELS[wallLevel - 1].damageTaken : 1
     if (this.managed) {
       if (method === 'ranged' && target.arm === 'shield') {
         base *= 0.78
@@ -1688,7 +1695,7 @@ export class ThreeLaneBattle {
       if (source) this.count(source, 'damage', casualties, lane)
     }
     this.checkFormation(s, source)
-    if (onField(s) && s.troops > 0 && s.morale > 0 && s.role === 'tank' && (s.ironWall ?? s.stars >= 5) && !s.usedShield && s.troops < s.maxTroops * 0.5) {
+    if (onField(s) && s.troops > 0 && s.morale > 0 && knownIronWall(s) && !s.usedShield && s.troops < s.maxTroops * 0.5) {
       s.usedShield = true
       s.shieldUntil = this.elapsed + RULES.skills.shieldSeconds
       this.event('shield', s)

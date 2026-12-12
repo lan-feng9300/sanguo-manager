@@ -453,8 +453,8 @@ describe('正式战役的求贤、兵额和铁壁', () => {
     expect(trained.ironWallStatus(dao)).toMatchObject({ protection: 85 })
     expect(trained.trainBattle(dao.id, 'protection')).toBe(true)
     expect(trained.ironWallStatus(dao)).toMatchObject({ protection: 85 })
-    trained.advanceTurn()
-    expect(trained.ironWallStatus(dao)).toMatchObject({ protection: 91.9, progress: { coveredRounds: 0, impacts: 0 } })
+    for (let i = 0; i < 3; i++) trained.advanceTurn()
+    expect(trained.ironWallStatus(dao)).toMatchObject({ protection: 91.8, progress: { coveredRounds: 0, impacts: 0 } })
     const variants = (['top', 'bot'] as const).map((lane) => {
       const game = reload(trained)
       game.formation.starters[3] = 'chen-dao'
@@ -484,11 +484,11 @@ describe('正式战役的求贤、兵额和铁壁', () => {
     repeat.formation.starters[2] = 'zhou'
     const next = play(repeat)
     const unit = next.unit('chen-dao')!
-    expect(unit.ironWall).toBe(true)
+    expect(unit.ironWall).toBeGreaterThan(0)
     expect(next.events.filter((event) => event.kind === 'shield' && event.unitId === unit.id)).toHaveLength(1)
     expect(unit.numbers.shieldSaved).toBeGreaterThan(0)
     expect(variants[0].ironWallStatus(variants[0].campOfficer('chen-dao')!)).toMatchObject({ progress: { coveredRounds: 0, impacts: 0 } })
-    expect(trained.ironWallStatus(trained.campOfficer('dian-wei')!)).toEqual({ kind: 'native' })
+    expect(trained.ironWallStatus(trained.campOfficer('dian-wei')!)).toMatchObject({ kind: 'native', level: 1 })
     expect(trained.ironWallStatus(trained.campOfficer('huang-zhong')!)).toBeUndefined()
   })
 

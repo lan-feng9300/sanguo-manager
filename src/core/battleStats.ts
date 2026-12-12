@@ -53,6 +53,7 @@ export type BattleStatRow = {
   casualty?: 'injured' | 'captured'
   startStamina: number
   endStamina: number
+  ironWallLevel?: IronWallLevel
   numbers: FieldNumbers
   lanes: Partial<Record<Lane, FieldNumbers>>
 }
@@ -70,6 +71,21 @@ export type FieldPractice = { ability: Ability; amount: number }
 
 export const IRON_WALL_REQUIREMENTS = { protection: 91, coveredRounds: 3, impacts: 2 } as const
 export type IronWallProgress = { coveredRounds: number; impacts: number; learned?: true }
+
+export const IRON_WALL_LEVELS = [
+  { protection: IRON_WALL_REQUIREMENTS.protection, damageTaken: 0.34 },
+  { protection: 92, damageTaken: 0.26 },
+  { protection: 98, damageTaken: 0.18 },
+] as const
+export type IronWallLevel = 1 | 2 | 3
+
+export function ironWallRank(protection: number): IronWallLevel {
+  return protection >= IRON_WALL_LEVELS[2].protection ? 3 : protection >= IRON_WALL_LEVELS[1].protection ? 2 : 1
+}
+
+export function ironWallReduction(level: IronWallLevel) {
+  return Math.round(100 * (1 - IRON_WALL_LEVELS[level - 1].damageTaken))
+}
 
 export function practiceFrom(n: FieldNumbers, arm: Arm): Ability | undefined {
   if (n.protected >= 2 || n.taken >= 160 && arm === 'shield') return 'protection'

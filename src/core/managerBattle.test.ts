@@ -127,11 +127,11 @@ describe('经理人三路比赛', () => {
     const control = Campaign.restore(JSON.parse(JSON.stringify(original.snapshot())))!
     const chen = original.campOfficer('chen-dao')!
     expect(original.trainBattle(chen.id, 'protection')).toBe(true)
-    expect(original.silver).toBe(control.silver - 80)
+    expect(original.silver).toBe(control.silver - 110)
     expect(original.planThreeLane(team)).toBeUndefined()
     const trained = Campaign.restore(JSON.parse(JSON.stringify(original.snapshot())))!
     expect(trained.planThreeLane(team)).toBeUndefined()
-    for (const game of [control, trained]) expect(game.advanceTurn()).toBe(true)
+    for (const game of [control, trained]) for (let i = 0; i < 3; i++) expect(game.advanceTurn()).toBe(true)
     const controlPlan = control.planThreeLane(team)!, trainedPlan = trained.planThreeLane(team)!
     expect(matchup(trainedPlan).shu.power.defense).toBeGreaterThan(matchup(controlPlan).shu.power.defense)
     const [before, after] = [control, trained].map((game) => {

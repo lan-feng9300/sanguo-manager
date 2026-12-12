@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { type Campaign } from '../core/campaign'
+import { quoteScenario } from '../core/economy'
 import { ABILITIES, ABILITY_LABELS, BEHAVIOR_LABELS } from '../core/officerAbilities'
 import { ARM_LABELS } from '../core/opponentIntel'
 import { RECRUIT_FOCUS, type RecruitFocus } from '../core/recruiting'
@@ -107,6 +108,7 @@ export function Barracks({
   refresh: () => void
   back: () => void
 }) {
+  const trainingCost = quoteScenario('legacyTraining')
   const [slot, setSlot] = useState(0),
     [attr, setAttribute] = useState<Attribute>('武勇'),
     [notice, setNotice] = useState('')
@@ -187,7 +189,7 @@ export function Barracks({
                 !!h.captured ||
                 !!h.injured ||
                 g.trained.length >= 2 ||
-                g.silver < 80 ||
+                g.silver < trainingCost ||
                 h.attrs[attr] >= h.cap
               }
               onClick={() => {
@@ -203,7 +205,7 @@ export function Barracks({
                 refresh()
               }}
             >
-              {h.trained === g.turn ? '已特训' : '特训 · 80 银'}
+              {h.trained === g.turn ? '已特训' : '特训 · ' + trainingCost + ' 银'}
             </button>
             <button
               className="sub"

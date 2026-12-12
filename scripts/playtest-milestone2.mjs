@@ -49,7 +49,11 @@ const cue = (kind, id, timeout = 8500) => page.waitForFunction(([kind, id]) => w
   e.kind === kind && (!id || e.unitId === id),
 ), [kind, id], { timeout })
 const rosterOfficer = (name, tab = page) => tab.getByRole('button', { name: '名册 ' + name, exact: true })
-const starter = (name) => page.getByRole('button', { name: '首发 ' + name, exact: true })
+
+async function selectStarter(name) {
+  await page.getByRole('button', { name: '首发 ' + name, exact: true }).click()
+  await page.getByRole('dialog', { name: name + ' · 五维雷达' }).getByRole('button', { name: '关闭' }).click()
+}
 
 async function shot(name) {
   const wallSec = fixed((performance.now() - openedAt) / 1000)
@@ -123,11 +127,11 @@ try {
   report.layouts.map = await fit(campaignControls)
   await shot('00-天下沙盘')
   await page.getByRole('button', { name: '进入中军大帐' }).click()
-  await starter('魏延').click()
+  await selectStarter('魏延')
   await page.getByRole('button', { name: '奇袭密道绕后' }).click()
-  await starter('典韦').click()
+  await selectStarter('典韦')
   await page.getByRole('button', { name: '原地固守' }).click()
-  await starter('黄忠').click()
+  await selectStarter('黄忠')
   await page.getByRole('button', { name: '斜向协防' }).click()
   assert.equal(await page.getByLabel('协防目标战线').inputValue(), 'mid')
   assert.equal(await page.locator('[data-arrow="wei-yan"]').getAttribute('data-intent'), 'raid')
